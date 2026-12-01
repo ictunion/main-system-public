@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "\nSELECT m.member_number\n    , m.first_name\n    , m.last_name\n    , m.email\n    , m.phone_number\n    , m.city\n    , m.left_at\n    , ARRAY(\n        SELECT w.id\n        FROM members_workplaces mw\n        JOIN workplaces w ON w.id = mw.workplace_id\n        WHERE mw.member_id = m.id\n        ORDER BY w.name, w.id\n      ) AS \"workplace_ids!: Vec<Uuid>\"\n    , (\n        SELECT w.name\n        FROM members_workplaces mw\n        JOIN workplaces w ON w.id = mw.workplace_id\n        WHERE mw.member_id = m.id\n        ORDER BY w.name, w.id\n        LIMIT 1\n      ) AS \"first_workplace_name?: String\"\n    , ARRAY(\n        SELECT TRIM(o.company_name)\n        FROM occupations o\n        WHERE o.member_id = m.id\n          AND o.deleted_at IS NULL\n          AND TRIM(o.company_name) <> ''\n        ORDER BY o.created_at DESC\n      ) AS \"company_names!: Vec<String>\"\n    , (\n        SELECT o.position\n        FROM occupations o\n        WHERE o.member_id = m.id\n          AND o.deleted_at IS NULL\n        ORDER BY o.created_at DESC\n        LIMIT 1\n      ) AS \"position?: String\"\nFROM members AS m\nWHERE ($1::uuid IS NULL AND m.left_at IS NULL)\n   OR m.id = $1\nORDER BY m.member_number\n",
+  "query": "\nSELECT m.member_number\n    , m.first_name\n    , m.last_name\n    , m.email\n    , m.phone_number\n    , m.city\n    , m.left_at\n    , ARRAY(\n        SELECT w.id\n        FROM members_workplaces mw\n        JOIN workplaces w ON w.id = mw.workplace_id\n        WHERE mw.member_id = m.id\n        ORDER BY w.name, w.id\n      ) AS \"workplace_ids!: Vec<Uuid>\"\n    , (\n        SELECT w.name\n        FROM members_workplaces mw\n        JOIN workplaces w ON w.id = mw.workplace_id\n        WHERE mw.member_id = m.id\n        ORDER BY w.name, w.id\n        LIMIT 1\n      ) AS \"first_workplace_name?: String\"\n    , ARRAY(\n        SELECT TRIM(o.company_name)\n        FROM occupations o\n        WHERE o.member_id = m.id\n          AND o.deleted_at IS NULL\n          AND TRIM(o.company_name) <> ''\n        ORDER BY o.created_at DESC\n      ) AS \"company_names!: Vec<String>\"\n    , (\n        SELECT o.position\n        FROM occupations o\n        WHERE o.member_id = m.id\n          AND o.deleted_at IS NULL\n        ORDER BY o.created_at DESC\n        LIMIT 1\n      ) AS \"position?: String\"\nFROM members AS m\nWHERE m.id = $1\n",
   "describe": {
     "columns": [
       {
@@ -124,5 +124,5 @@
       null
     ]
   },
-  "hash": "f7eb27816434c14c3259c5ef9e55a8fb94d1e0a76ac5e0ae6a2a77c2ca8c6478"
+  "hash": "da84df66a3e7cd156fb86fc2341f0ed184ad14bcf04119e456dcc18cb10b559f"
 }

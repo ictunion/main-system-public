@@ -629,6 +629,8 @@ async fn accept(
 
     queue.send(Command::SendNotificationToTreasurer).await?;
 
+    queue.sync_civicrm_member(member_id).await;
+
     Ok(Json(detail))
 }
 

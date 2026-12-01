@@ -94,7 +94,8 @@ async fn application_accept() {
         app.queued(),
         [
             format!("NewMemberCreated id: {member}"),
-            "SendNotificationToTreasurer".to_owned()
+            "SendNotificationToTreasurer".to_owned(),
+            format!("SyncCiviCrmMember id: {member}"),
         ]
     );
 }

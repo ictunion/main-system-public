@@ -3,12 +3,8 @@ use crate::data::{Id, Member};
 use crate::db::DbPool;
 use uuid::Uuid;
 
-/// With `member_id`: that member, also when they left (the sync then handles leaving).
-/// Without: all current members (`left_at IS NULL`), for the backfill.
-pub async fn list_members(
-    pool: &DbPool,
-    member_id: Option<Id<Member>>,
-) -> sqlx::Result<Vec<SyncMember>> {
+/// The member, also when they left (the sync then handles leaving).
+pub async fn member(pool: &DbPool, member_id: Id<Member>) -> sqlx::Result<Option<SyncMember>> {
     sqlx::query_as!(
         SyncMember,
         r#"
@@ -51,12 +47,10 @@ SELECT m.member_number
         LIMIT 1
       ) AS "position?: String"
 FROM members AS m
-WHERE ($1::uuid IS NULL AND m.left_at IS NULL)
-   OR m.id = $1
-ORDER BY m.member_number
+WHERE m.id = $1
 "#,
         member_id as _,
     )
-    .fetch_all(pool)
+    .fetch_optional(pool)
     .await
 }

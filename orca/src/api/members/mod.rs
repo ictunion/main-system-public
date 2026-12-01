@@ -302,6 +302,7 @@ async fn accept(
     State(db_pool): State<DbPool>,
     State(oid_provider): State<Arc<Provider>>,
     State(newsletter): State<Newsletter>,
+    State(queue): State<QueueSender>,
     token: JwtToken,
     ApiPath(id): ApiPath<Id<Member>>,
 ) -> Response<Json<MemberDetail>> {
@@ -322,6 +323,7 @@ async fn accept(
     // Members created by hand (not from an application) reach newsletter-system here;
     // for the others it's a no-op, the POST is idempotent.
     newsletter.create_member(&db_pool, &token, id).await;
+    queue.sync_civicrm_member(id).await;
 
     Ok(Json(detail))
 }
@@ -410,6 +412,7 @@ pub struct NewOccupation {
 async fn create_occupation(
     State(db_pool): State<DbPool>,
     State(oid_provider): State<Arc<Provider>>,
+    State(queue): State<QueueSender>,
     token: JwtToken,
     ApiPath(id): ApiPath<Id<Member>>,
     data: Validated<NewOccupation>,
@@ -426,18 +429,22 @@ async fn create_occupation(
     )
     .await?;
 
+    queue.sync_civicrm_member(id).await;
+
     Ok(Json(occupation))
 }
 
 async fn delete_occupation(
     State(db_pool): State<DbPool>,
     State(oid_provider): State<Arc<Provider>>,
+    State(queue): State<QueueSender>,
     token: JwtToken,
     ApiPath((id, occupation_id)): ApiPath<(Id<Member>, Id<Occupation>)>,
 ) -> Response<SuccessResponse> {
     oid_provider.require_role(&token, Role::ManageMembers)?;
 
     query::delete_occupation(&db_pool, id, occupation_id).await?;
+    queue.sync_civicrm_member(id).await;
 
     Ok(SuccessResponse::Accepted)
 }
@@ -660,6 +667,7 @@ async fn update_member(
     State(db_pool): State<DbPool>,
     State(oid_provider): State<Arc<Provider>>,
     State(newsletter): State<Newsletter>,
+    State(queue): State<QueueSender>,
     token: JwtToken,
     ApiPath(id): ApiPath<Id<Member>>,
     data: Validated<UpdateMember>,
@@ -669,6 +677,7 @@ async fn update_member(
     let result = query::update_member(&db_pool, id, data.into_inner()).await?;
 
     newsletter.update_member(&db_pool, &token, id).await;
+    queue.sync_civicrm_member(id).await;
 
     Ok(Json(result))
 }
@@ -677,6 +686,7 @@ async fn remove_member(
     State(db_pool): State<DbPool>,
     State(oid_provider): State<Arc<Provider>>,
     State(newsletter): State<Newsletter>,
+    State(queue): State<QueueSender>,
     token: JwtToken,
     ApiPath(id): ApiPath<Id<Member>>,
 ) -> Response<Json<MemberDetail>> {
@@ -705,6 +715,7 @@ async fn remove_member(
     tx.commit().await?;
 
     newsletter.delete_member(&token, detail.member_number).await;
+    queue.sync_civicrm_member(id).await;
 
     Ok(Json(detail))
 }

@@ -22,6 +22,7 @@ use thiserror::Error;
 mod query;
 pub mod workplace_documents;
 
+use crate::civicrm::CiviCrm;
 use crate::config::Config;
 use crate::config::templates;
 use crate::data::{Id, Member, RegistrationRequest, Workplace};
@@ -37,6 +38,10 @@ pub enum Command {
     NewMemberCreated(Id<Member>),
     SendNotificationToTreasurer,
     NewWorkplaceDocument(Id<Workplace>, workplace_documents::WorkplaceDocument),
+    /// Push the member's current state to `CiviCRM` (also handles a member who left)
+    SyncCiviCrmMember(Id<Member>),
+    /// Workplace renamed: rename its `CiviCRM` Organization, if it has one
+    RenameCiviCrmWorkplace(Id<Workplace>, String),
 }
 
 impl std::fmt::Display for Command {
@@ -56,6 +61,10 @@ impl std::fmt::Display for Command {
             }
             Self::SendNotificationToTreasurer => {
                 write!(f, "SendNotificationToTreasurer")
+            }
+            Self::SyncCiviCrmMember(id) => write!(f, "SyncCiviCrmMember id: {id}"),
+            Self::RenameCiviCrmWorkplace(id, _) => {
+                write!(f, "RenameCiviCrmWorkplace id: {id}")
             }
             Self::NewWorkplaceDocument(id, document) => {
                 write!(
@@ -81,19 +90,39 @@ impl QueueSender {
     pub async fn send(&self, cmd: Command) -> Result<(), SenderError> {
         self.0.send(cmd).await.map_err(SenderError::Mpsc)
     }
+
+    /// Enqueue a `CiviCRM` sync of the member. Never fails the caller's action:
+    /// errors are only logged.
+    pub async fn sync_civicrm_member(&self, member_id: Id<Member>) {
+        if let Err(err) = self.send(Command::SyncCiviCrmMember(member_id)).await {
+            error!("Failed to enqueue CiviCRM sync of member {member_id}: {err}");
+        }
+    }
 }
 
 pub fn start(config: &Config, db_pool: DbPool, oid_provider: &Provider) -> QueueSender {
     let (sender, mut receiver) = mpsc::channel::<Command>(config.processing_queue_size);
     let our_conf = config.clone();
     let cloned_oid_provider = oid_provider.clone();
+    let civicrm = CiviCrm::new(
+        config.civicrm_host.as_deref(),
+        config.civicrm_api_sync_key.as_deref(),
+    );
 
     info!("Starting processing queue");
     tokio::spawn(async move {
         while let Some(cmd) = receiver.recv().await {
             let cmd_info = cmd.to_string();
             info!("Processiong command: {cmd_info}");
-            match process(cmd, &our_conf, &db_pool, &cloned_oid_provider).await {
+            match process(
+                cmd,
+                &our_conf,
+                &db_pool,
+                &cloned_oid_provider,
+                civicrm.as_ref(),
+            )
+            .await
+            {
                 Ok(()) => info!("Command processed successfully"),
                 Err(err) => error!("Processing of cmd: {cmd_info} failed with: {err:?}"),
             }
@@ -152,6 +181,8 @@ enum ProcessingError {
     MissingChairpersonEmail,
     #[error("union_chairperson_signature is not configured")]
     MissingChairpersonSignature,
+    #[error("{0}")]
+    CiviCrm(#[from] crate::civicrm::Error),
 }
 
 async fn process(
@@ -159,10 +190,12 @@ async fn process(
     config: &Config,
     db_pool: &DbPool,
     oid_provider: &Provider,
+    civicrm: Option<&CiviCrm>,
 ) -> Result<(), ProcessingError> {
     use Command::{
-        NewMemberCreated, NewRegistrationRequest, NewWorkplaceDocument, ResentRegistrationEmail,
-        SendEmailAsTreasurer, SendNotificationToTreasurer,
+        NewMemberCreated, NewRegistrationRequest, NewWorkplaceDocument, RenameCiviCrmWorkplace,
+        ResentRegistrationEmail, SendEmailAsTreasurer, SendNotificationToTreasurer,
+        SyncCiviCrmMember,
     };
 
     match command {
@@ -214,6 +247,18 @@ async fn process(
         NewWorkplaceDocument(workplace_id, document) => {
             workplace_documents::process_new_document(workplace_id, &document, config, db_pool)
                 .await?;
+        }
+        // CiviCRM not configured: nothing to do
+        SyncCiviCrmMember(member_id) => {
+            if let Some(civicrm) = civicrm {
+                let outcome = civicrm.sync_member(db_pool, member_id).await?;
+                info!("CiviCRM: member {member_id} {outcome:?}");
+            }
+        }
+        RenameCiviCrmWorkplace(workplace_id, name) => {
+            if let Some(civicrm) = civicrm {
+                civicrm.rename_workplace(workplace_id.into(), &name).await?;
+            }
         }
     }
 

@@ -1,5 +1,5 @@
 mod api;
-pub mod civicrm;
+mod civicrm;
 pub mod config;
 mod data;
 mod db;
@@ -33,35 +33,6 @@ pub enum StartupError {
     Logger(#[from] fern::InitError),
     #[error("Keycloak error: {0}")]
     Keycloak(#[from] server::oid::Error),
-    #[error("CiviCRM is not configured: set civicrm_host and civicrm_api_sync_key")]
-    CiviCrmNotConfigured,
-    #[error("CiviCRM error: {0}")]
-    CiviCrm(#[from] civicrm::Error),
-}
-
-/// One-off `orca civicrm-backfill [MEMBER_NUMBER…]`: sync all current members
-/// (or only the given ones) to `CiviCRM`, see `docs/civicrm-plan.md` Step 7.
-///
-/// # Errors
-///
-/// When the logger, DB or `CiviCRM` config can't be set up, or members can't be
-/// loaded. Failures of single members are only counted in the summary.
-pub async fn civicrm_backfill(
-    config: &Config,
-    member_numbers: &[i32],
-) -> Result<civicrm::Summary, StartupError> {
-    logging::setup_logger(config.log_level)?;
-    let civicrm = civicrm::CiviCrm::new(
-        config.civicrm_host.as_deref(),
-        config.civicrm_api_sync_key.as_deref(),
-    )
-    .ok_or(StartupError::CiviCrmNotConfigured)?;
-    let pool = db::connect(db::Config {
-        connection_url: &config.postgres,
-        max_connections: 1,
-    })
-    .await?;
-    Ok(civicrm.backfill(&pool, member_numbers).await?)
 }
 
 /// Start serving the Orca API

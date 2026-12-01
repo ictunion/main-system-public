@@ -7,7 +7,6 @@ use std::fmt;
 use std::time::Duration;
 
 use chrono::{DateTime, Utc};
-use log::{error, info, warn};
 use reqwest::{Client, StatusCode};
 use serde_json::{Value, json};
 use uuid::Uuid;
@@ -17,12 +16,8 @@ use crate::db::DbPool;
 
 mod query;
 
-/// Orca's side of one member, as the sync needs it (`docs/civicrm-plan.md`, Step 3).
+/// Orca's side of one member, as the sync needs it.
 #[derive(Debug, sqlx::FromRow)]
-#[allow(
-    dead_code,
-    reason = "read by the sync, Steps 5-6 of docs/civicrm-plan.md"
-)]
 pub(crate) struct SyncMember {
     pub(crate) member_number: MemberNumber,
     pub(crate) first_name: Option<String>,
@@ -147,7 +142,7 @@ impl CiviCrm {
 }
 
 impl CiviCrm {
-    /// The member's `CiviCRM` contact id, `None` when there is none yet (Step 5).
+    /// The member's `CiviCRM` contact id, `None` when there is none yet.
     ///
     /// Looks up by member number first, then by email (any of the contact's emails,
     /// trashed contacts excluded). Never uses `APIv4` `match`: it ANDs several fields
@@ -183,7 +178,7 @@ impl CiviCrm {
         })
     }
 
-    /// Create or rename the workplace's Organization and return its contact id (Step 5b).
+    /// Create or rename the workplace's Organization and return its contact id.
     ///
     /// Keyed by `external_identifier = "workplace:<uuid>"`, so a rename in Orca keeps
     /// the link. `match` on that single unique field is safe: at most one hit.
@@ -191,10 +186,6 @@ impl CiviCrm {
     /// # Errors
     ///
     /// A failed call, or a response without the contact id.
-    #[allow(
-        dead_code,
-        reason = "used by the sync, Steps 6 and 8 of docs/civicrm-plan.md"
-    )]
     pub(crate) async fn save_workplace(&self, id: Uuid, name: &str) -> Result<i64, Error> {
         let saved = self
             .call(
@@ -222,8 +213,8 @@ impl CiviCrm {
 
 impl CiviCrm {
     /// Add `employer_id` and `Union.Company` to `record` unless the contact's current
-    /// value is one Orca also has for the member (Step 5c). `contact_id` is the
-    /// contact found in Step 5; `None` for a new contact.
+    /// value is one Orca also has for the member. `contact_id` is the
+    /// contact found by `find_contact_id`; `None` for a new contact.
     ///
     /// # Errors
     ///
@@ -318,6 +309,28 @@ fn company_change(member: &SyncMember, current: Option<&str>) -> Option<Value> {
     Some(member.company_names.first().cloned().into())
 }
 
+impl CiviCrm {
+    /// Rename the workplace's Organization after a rename in Orca.
+    /// A workplace without an Organization yet is left alone: it gets one when
+    /// its first member is synced.
+    ///
+    /// # Errors
+    ///
+    /// A failed call.
+    pub(crate) async fn rename_workplace(&self, id: Uuid, name: &str) -> Result<(), Error> {
+        self.call(
+            "Contact",
+            "update",
+            &json!({
+                "where": [["external_identifier", "=", workplace_identifier(id)]],
+                "values": { "organization_name": name },
+            }),
+        )
+        .await?;
+        Ok(())
+    }
+}
+
 /// `external_identifier` of a workplace's Organization; the prefix keeps it apart
 /// from member numbers, which share the same unique index.
 fn workplace_identifier(id: Uuid) -> String {
@@ -339,30 +352,24 @@ pub(crate) enum Outcome {
 }
 
 impl CiviCrm {
-    /// Load the member from the DB and sync them (Steps 3–6b). Entry point for the
-    /// ongoing sync (Step 8).
+    /// Load the member from the DB and sync them. Entry point for the
+    /// ongoing sync.
     ///
     /// # Errors
     ///
     /// The member can't be loaded, [`Error::DuplicateEmail`], or a failed call.
-    #[allow(
-        dead_code,
-        reason = "called from the processing queue, Step 8 of docs/civicrm-plan.md"
-    )]
     pub(crate) async fn sync_member(
         &self,
         pool: &DbPool,
         member_id: Id<Member>,
     ) -> Result<Outcome, Error> {
-        let member = query::list_members(pool, Some(member_id))
+        let member = query::member(pool, member_id)
             .await?
-            .into_iter()
-            .next()
             .ok_or_else(|| Error::MemberNotFound(member_id.to_string()))?;
         self.sync(&member).await
     }
 
-    /// Sync one loaded member (Steps 5–6b).
+    /// Sync one loaded member.
     ///
     /// # Errors
     ///
@@ -403,7 +410,7 @@ impl CiviCrm {
         Ok(Outcome::Updated)
     }
 
-    /// Step 6b: clear the employer and add the `Former_member` tag. A former member
+    /// Clear the employer and add the `Former_member` tag. A former member
     /// is only looked up by member number and never created.
     async fn mark_left(&self, member: &SyncMember) -> Result<Outcome, Error> {
         let Some(id) = self.contact_id_by_number(member.member_number).await? else {
@@ -460,66 +467,6 @@ impl CiviCrm {
     }
 }
 
-/// Counts of one backfill run (Step 7)
-#[derive(Debug, Default)]
-pub struct Summary {
-    pub created: usize,
-    pub updated: usize,
-    /// Email shared by several contacts; merge them in `CiviCRM` and re-run
-    pub skipped: usize,
-    pub failed: usize,
-}
-
-impl CiviCrm {
-    /// Sync all current members, or only those with the given member numbers,
-    /// one after another (Step 7). One member failing never stops the run.
-    ///
-    /// # Errors
-    ///
-    /// Only when the members can't be loaded from the DB.
-    pub(crate) async fn backfill(
-        &self,
-        pool: &DbPool,
-        member_numbers: &[i32],
-    ) -> Result<Summary, Error> {
-        let mut members = query::list_members(pool, None).await?;
-        if !member_numbers.is_empty() {
-            members.retain(|m| member_numbers.iter().any(|&n| m.member_number == n.into()));
-            for &n in member_numbers {
-                if !members.iter().any(|m| m.member_number == n.into()) {
-                    warn!("CiviCRM backfill: {n} is not a current member, skipped");
-                }
-            }
-        }
-        info!("CiviCRM backfill: syncing {} members", members.len());
-
-        let mut summary = Summary::default();
-        for member in &members {
-            let number = member.member_number;
-            match self.sync(member).await {
-                Ok(Outcome::Created) => {
-                    summary.created += 1;
-                    info!("CiviCRM backfill: member {number} created");
-                }
-                // Only current members are loaded, so the leaving outcomes can't occur
-                Ok(outcome) => {
-                    summary.updated += 1;
-                    info!("CiviCRM backfill: member {number} {outcome:?}");
-                }
-                Err(err @ Error::DuplicateEmail { .. }) => {
-                    summary.skipped += 1;
-                    warn!("CiviCRM backfill: skipped, {err}");
-                }
-                Err(err) => {
-                    summary.failed += 1;
-                    error!("CiviCRM backfill: member {number} failed: {err}");
-                }
-            }
-        }
-        Ok(summary)
-    }
-}
-
 fn former_member_tag_where(contact_id: i64) -> Value {
     json!([
         ["entity_table", "=", "civicrm_contact"],
@@ -559,8 +506,8 @@ fn parse_response(status: StatusCode, text: &str) -> Result<Vec<Value>, String> 
     }
 }
 
-/// The member's Individual record for `Contact/save` (Step 4), without `id`,
-/// `employer_id` and `Union.Company`; Steps 5–5c add those.
+/// The member's Individual record for `Contact/save` without `id`,
+/// `employer_id` and `Union.Company`; `sync` adds those.
 ///
 /// Orca wins, but blank Orca values are left out for names, email, phone and city:
 /// sending `null`/`""` there may blank or create empty records in `CiviCRM`.

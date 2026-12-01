@@ -304,6 +304,7 @@ async fn update(
     State(db_pool): State<DbPool>,
     State(oid_provider): State<Arc<Provider>>,
     State(newsletter): State<Newsletter>,
+    State(queue): State<QueueSender>,
     token: JwtToken,
     ApiPath(workplace_id): ApiPath<Id<Workplace>>,
     ApiJson(mut update): ApiJson<UpdateWorkplace>,
@@ -314,14 +315,21 @@ async fn update(
     update.company_address = normalize_text(update.company_address);
     update.workplace_short_name = normalize_text(update.workplace_short_name);
 
-    let old_newsletter_id = query::detail(&db_pool, workplace_id).await?.newsletter_id;
+    let old = query::detail(&db_pool, workplace_id).await?;
 
     let workplace = query::update_workplace(&db_pool, workplace_id, &update).await?;
 
-    if workplace.newsletter_id != old_newsletter_id {
+    if workplace.newsletter_id != old.newsletter_id {
         newsletter
             .update_workplace_members(&db_pool, &token, workplace_id)
             .await;
+    }
+
+    if workplace.name != old.name {
+        let rename = Command::RenameCiviCrmWorkplace(workplace_id, workplace.name.clone());
+        if let Err(err) = queue.send(rename).await {
+            error!("Failed to enqueue CiviCRM rename of workplace {workplace_id}: {err}");
+        }
     }
 
     Ok(Json(workplace))
@@ -378,10 +386,15 @@ async fn cancel(
     Ok(Json(workplace))
 }
 
+#[allow(
+    clippy::too_many_arguments,
+    reason = "shared body of two handlers, each argument is one of their extractors"
+)]
 async fn assign_member_to_workplace_impl(
     db_pool: &DbPool,
     oid_provider: &Provider,
     newsletter: &Newsletter,
+    queue: &QueueSender,
     token: &JwtToken,
     workplace_id: Id<Workplace>,
     member_id: Id<Member>,
@@ -401,6 +414,7 @@ async fn assign_member_to_workplace_impl(
 
     // Before the Keycloak calls: the assignment is stored even if they fail
     newsletter.update_member(db_pool, token, member_id).await;
+    queue.sync_civicrm_member(member_id).await;
 
     let workplace_details = query::detail(db_pool, workplace_id).await?;
 
@@ -441,6 +455,7 @@ async fn assign_member_to_workplace(
     State(db_pool): State<DbPool>,
     State(oid_provider): State<Arc<Provider>>,
     State(newsletter): State<Newsletter>,
+    State(queue): State<QueueSender>,
     token: JwtToken,
     ApiPath((workplace_id, member_id)): ApiPath<(Id<Workplace>, Id<Member>)>,
 ) -> Response<SuccessResponse> {
@@ -448,6 +463,7 @@ async fn assign_member_to_workplace(
         &db_pool,
         &oid_provider,
         &newsletter,
+        &queue,
         &token,
         workplace_id,
         member_id,
@@ -460,6 +476,7 @@ async fn assign_member_to_workplace_rep(
     State(db_pool): State<DbPool>,
     State(oid_provider): State<Arc<Provider>>,
     State(newsletter): State<Newsletter>,
+    State(queue): State<QueueSender>,
     token: JwtToken,
     ApiPath((workplace_id, member_id)): ApiPath<(Id<Workplace>, Id<Member>)>,
 ) -> Response<SuccessResponse> {
@@ -467,6 +484,7 @@ async fn assign_member_to_workplace_rep(
         &db_pool,
         &oid_provider,
         &newsletter,
+        &queue,
         &token,
         workplace_id,
         member_id,
@@ -479,6 +497,7 @@ async fn remove_member_from_workplace(
     State(db_pool): State<DbPool>,
     State(oid_provider): State<Arc<Provider>>,
     State(newsletter): State<Newsletter>,
+    State(queue): State<QueueSender>,
     token: JwtToken,
     ApiPath((workplace_id, member_id)): ApiPath<(Id<Workplace>, Id<Member>)>,
 ) -> Response<SuccessResponse> {
@@ -494,6 +513,7 @@ async fn remove_member_from_workplace(
     // Before the Keycloak calls: the removal is stored even if they fail
     if rows_affected > 0 {
         newsletter.update_member(&db_pool, &token, member_id).await;
+        queue.sync_civicrm_member(member_id).await;
     }
 
     let workplace_details = query::detail(&db_pool, workplace_id).await?;

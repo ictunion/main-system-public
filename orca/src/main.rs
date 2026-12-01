@@ -14,38 +14,12 @@
 //! ```
 
 use orca::config::Config;
-use orca::{StartupError, civicrm_backfill, start};
+use orca::{StartupError, start};
 
 #[tokio::main]
 async fn main() -> Result<(), Box<StartupError>> {
-    let mut args = std::env::args().skip(1);
-    let command = args.next();
     // Read cofiguration
     let config = Config::get();
-    match command.as_deref() {
-        None => start(config).await?,
-        Some("civicrm-backfill") => {
-            let member_numbers: Vec<i32> = args
-                .map(|arg| {
-                    arg.parse().unwrap_or_else(|_| {
-                        eprintln!("civicrm-backfill: `{arg}` is not a member number");
-                        std::process::exit(2);
-                    })
-                })
-                .collect();
-            let summary = civicrm_backfill(&config, &member_numbers).await?;
-            println!(
-                "CiviCRM backfill: {} created, {} updated, {} skipped (shared email), {} failed",
-                summary.created, summary.updated, summary.skipped, summary.failed
-            );
-            if summary.failed > 0 || summary.skipped > 0 {
-                std::process::exit(1);
-            }
-        }
-        Some(other) => {
-            eprintln!("unknown command `{other}`; usage: orca [civicrm-backfill [MEMBER_NUMBER…]]");
-            std::process::exit(2);
-        }
-    }
+    start(config).await?;
     Ok(())
 }
