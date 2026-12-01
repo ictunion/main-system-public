@@ -104,7 +104,7 @@ pub struct Note;
 #[derive(Debug, Clone, Copy)]
 pub struct Office;
 
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct MemberNumber(i32);
 
 impl Display for MemberNumber {

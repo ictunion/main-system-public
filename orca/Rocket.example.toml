@@ -27,6 +27,12 @@ templates_dir = "./templates/emails"
 # Empty disables the calls on member changes (development).
 newsletter_host = ""
 
+# CiviCRM base URL, e.g. "https://crm.example.org", and its API key for the
+# member sync. Set both or neither; empty disables the sync. Keep the key out of
+# this file in production: set it via env ROCKET_CIVICRM_API_SYNC_KEY.
+civicrm_host = ""
+civicrm_api_sync_key = ""
+
 # Database
 postgres = "postgres://orca@localhost/ictunion"
 web_db_pool = 5

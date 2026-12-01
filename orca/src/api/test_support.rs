@@ -398,6 +398,8 @@ fn test_config() -> Config {
         newsletter_host: None,
         bank_sync_token: Some(BANK_SYNC_TOKEN.into()),
         newsletter_sync_token: Some(NEWSLETTER_SYNC_TOKEN.into()),
+        civicrm_host: None,
+        civicrm_api_sync_key: None,
         // Required to queue workplace documents; no document is rendered
         union_chairperson_member_id: Some(Uuid::nil()),
         union_chairperson_email: Some("chair@example.com".into()),

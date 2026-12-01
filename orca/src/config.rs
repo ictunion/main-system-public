@@ -54,6 +54,10 @@ pub struct Config {
     pub bank_sync_token: Option<String>,
     /// Shared secret bearer token for machine-to-machine newsletter-system sync
     pub newsletter_sync_token: Option<String>,
+    /// `CiviCRM` base URL; unset disables the `CiviCRM` sync. Set together with `civicrm_api_sync_key`.
+    pub civicrm_host: Option<String>,
+    /// `CiviCRM` API key sent as `X-Civi-Auth: Bearer`. Never log it.
+    pub civicrm_api_sync_key: Option<String>,
     /// Member id of the union board chairperson signing generated documents (e.g. entrustments).
     /// Name is loaded from the database at generation time so it is always current.
     pub union_chairperson_member_id: Option<Uuid>,
@@ -169,6 +173,19 @@ impl Config {
         let newsletter_sync_token: Option<String> =
             figment.extract_inner("newsletter_sync_token").ok();
 
+        let civicrm_host: Option<String> = figment
+            .extract_inner("civicrm_host")
+            .ok()
+            .filter(|host: &String| !host.is_empty());
+        let civicrm_api_sync_key: Option<String> = figment
+            .extract_inner("civicrm_api_sync_key")
+            .ok()
+            .filter(|key: &String| !key.is_empty());
+        assert!(
+            civicrm_host.is_some() == civicrm_api_sync_key.is_some(),
+            "civicrm_host and civicrm_api_sync_key must be configured together"
+        );
+
         let union_chairperson_member_id: Option<Uuid> =
             figment.extract_inner("union_chairperson_member_id").ok();
 
@@ -215,6 +232,8 @@ impl Config {
             newsletter_host,
             bank_sync_token,
             newsletter_sync_token,
+            civicrm_host,
+            civicrm_api_sync_key,
             union_chairperson_member_id,
             union_chairperson_email,
             union_chairperson_signature,
