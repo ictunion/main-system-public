@@ -359,6 +359,8 @@ module MissingList = {
     ~hideSingleMissing: bool,
     ~sortBy: sortBy,
     ~setSortBy: sortBy => unit,
+    ~exportCsv: React.ref<option<unit => unit>>,
+    ~setCanExport: bool => unit,
   ) => {
     let path = switch month {
     | Some(m) => "/payments/" ++ Int.toString(year) ++ "/" ++ Int.toString(m) ++ "/missing"
@@ -423,6 +425,51 @@ module MissingList = {
         )(a, b)->Int.toFloat
       )
     )
+
+    // Same rows, order and columns as the table below.
+    let onExportCsv = (rows: array<MemberData.summary>) => {
+      let header = [
+        "ID",
+        "Member Number",
+        "First Name",
+        "Last Name",
+        "Missed Months",
+        "Ever Paid",
+        "Notes",
+        "Last Company",
+        "Email",
+        "Phone",
+      ]
+      let csvRows = rows->Array.map(m => [
+        Uuid.toString(m.id),
+        Int.toString(m.memberNumber),
+        m.firstName->Option.getOr(""),
+        m.lastName->Option.getOr(""),
+        Int.toString(missedOf(m)),
+        hasEverPaidOf(m) ? "Yes" : "No",
+        Notes.summaryOf(notesById, m.id)->Option.mapOr("", s => s.latestBody),
+        MemberSummaryTable.lastCompanyOf(m)->Option.getOr(""),
+        m.email->Option.mapOr("", Data.Email.toString),
+        m.phoneNumber->Option.mapOr("", Data.PhoneNumber.toString),
+      ])
+      let period = Int.toString(year) ++ month->Option.mapOr("", m => "-" ++ Int.toString(m))
+      Download.csv(
+        ~filename="missing-dues-" ++ period ++ ".csv",
+        ~content=Papa.unparse(Array.concat([header], csvRows)),
+      )
+    }
+
+    /* The button lives in the page's filter row, above this component, so it
+     reads the current export through a ref; only whether one exists is state. */
+    exportCsv.current = switch (missing, displayedMembers) {
+    | (Success(_), Success(rows)) if Array.length(rows) > 0 => Some(() => onExportCsv(rows))
+    | _ => None
+    }
+    let canExport = exportCsv.current->Option.isSome
+    React.useEffect1(() => {
+      setCanExport(canExport)
+      None
+    }, [canExport])
 
     <>
       {switch missing {
@@ -557,6 +604,8 @@ module Body = {
     ~hideSingleMissing: bool,
     ~sortBy: sortBy,
     ~setSortBy: sortBy => unit,
+    ~exportCsv: React.ref<option<unit => unit>>,
+    ~setCanExport: bool => unit,
   ) => {
     let membersPath = switch tab {
     | None => "/members"
@@ -582,6 +631,8 @@ module Body = {
         hideSingleMissing
         sortBy
         setSortBy
+        exportCsv
+        setCanExport
       />
       <CommentedList
         key={"commented-" ++ Int.toString(year) ++ "-" ++ monthKey} bankApi year month members
@@ -608,6 +659,8 @@ let make = (~api: Api.t, ~bankApi: Api.t, ~bankEnabled: bool, ~bankAccount) => {
   let (onlyNeverPaid, setOnlyNeverPaid) = React.useState(_ => false)
   let (hideSingleMissing, setHideSingleMissing) = React.useState(_ => false)
   let (sortBy, setSortBy) = React.useState(_ => ByMissedMonths)
+  let exportCsv = React.useRef(None)
+  let (canExport, setCanExport) = React.useState(_ => false)
 
   let tabHandlers = Tabbed.make(Some(MemberData.CurrentMember))
   let (activeTab, _) = tabHandlers
@@ -621,6 +674,13 @@ let make = (~api: Api.t, ~bankApi: Api.t, ~bankEnabled: bool, ~bankAccount) => {
         <PaymentInfo bankAccount />
         <YearMonthFilter basePath="/missing-dues" year month currentYear />
         <Button.Panel>
+          <Button
+            disabled={!canExport}
+            onClick={_ => exportCsv.current->Option.forEach(export => export())}
+          >
+            {React.string("Export CSV")}
+          </Button>
+          <span className={styles["actionSeparator"]} />
           <NeverPaidFilter checked=onlyNeverPaid onChange={() => setOnlyNeverPaid(v => !v)} />
           <HideSingleMissingFilter
             checked=hideSingleMissing onChange={() => setHideSingleMissing(v => !v)}
@@ -653,6 +713,8 @@ let make = (~api: Api.t, ~bankApi: Api.t, ~bankEnabled: bool, ~bankAccount) => {
           hideSingleMissing
           sortBy
           setSortBy={by => setSortBy(_ => by)}
+          exportCsv
+          setCanExport={can => setCanExport(_ => can)}
         />
       </SessionContext.RequireBankRole>
     </RequireFeature>

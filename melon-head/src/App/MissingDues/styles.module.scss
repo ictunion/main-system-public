@@ -85,3 +85,11 @@
         list-style-type: disc;
     }
 }
+
+// Between the Export CSV action and the filters in the filter row.
+.action-separator {
+    align-self: stretch;
+    width: 1px;
+    margin: 0 4px;
+    background: var(--separator-dark-low-emphasis);
+}
