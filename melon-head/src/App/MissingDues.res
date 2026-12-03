@@ -164,43 +164,47 @@ module MissedMonthsCell = {
         setPinned(_ => true)
       }
 
-    <span
-      className={styles["missedMonths"]}
-      onMouseEnter={_ => after(openDelay, () => setHovered(_ => true))}
-      onMouseLeave={_ => after(closeDelay, () => setHovered(_ => false))}
-    >
-      <button
-        ref={ReactDOM.Ref.domRef(anchorRef)}
-        className={styles["trigger"]}
-        ariaLabel={Int.toString(missedMonths) ++ " missed months, show payment history"}
-        ariaExpanded=isOpen
-        onClick
+    <>
+      <span
+        className={styles["missedMonths"]}
+        onMouseEnter={_ => after(openDelay, () => setHovered(_ => true))}
+        onMouseLeave={_ => after(closeDelay, () => setHovered(_ => false))}
       >
-        {React.string(Int.toString(missedMonths))}
-      </button>
-      {switch placement {
-      | None => React.null
-      | Some(style) =>
-        <div
-          ref={ReactDOM.Ref.domRef(popoverRef)}
-          className={styles["popover"]}
-          style={isOpen ? style : hidden}
-          role="dialog"
-          ariaLabel="Payment history"
+        <button
+          ref={ReactDOM.Ref.domRef(anchorRef)}
+          className={styles["trigger"]}
+          ariaLabel={Int.toString(missedMonths) ++ " missed months, show payment history"}
+          ariaExpanded=isOpen
+          onClick
         >
-          <header className={styles["popoverHeader"]}>
-            <span>
-              {React.string("Payment history of ")}
-              {MemberSummaryTable.viewPaddedNumber(member.memberNumber, ())}
-            </span>
-            <button className={styles["closeBtn"]} title="Close" onClick={_ => close()}>
-              <Icons.Close />
-            </button>
-          </header>
-          <HistoryPreview api bankApi member />
-        </div>
-      }}
-    </span>
+          {React.string(Int.toString(missedMonths))}
+        </button>
+        {switch placement {
+        | None => React.null
+        | Some(style) =>
+          <div
+            ref={ReactDOM.Ref.domRef(popoverRef)}
+            className={styles["popover"]}
+            style={isOpen ? style : hidden}
+            role="dialog"
+            ariaLabel="Payment history"
+          >
+            <header className={styles["popoverHeader"]}>
+              <span>
+                {React.string("Payment history of ")}
+                {MemberSummaryTable.viewPaddedNumber(member.memberNumber, ())}
+              </span>
+              <button className={styles["closeBtn"]} title="Close" onClick={_ => close()}>
+                <Icons.Close />
+              </button>
+            </header>
+            <HistoryPreview api bankApi member />
+          </div>
+        }}
+      </span>
+      // Outside the hover span, so pointing at the icon doesn't open the history.
+      <PaymentQr.DownloadButton bankApi memberNumber=member.memberNumber />
+    </>
   }
 }
 

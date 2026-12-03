@@ -46,6 +46,10 @@ type paymentStats = {
   percentPaid: option<float>,
 }
 
+/* A "QR Platba" (SPD) payment string from the bank API's
+ GET /payments/{member_number}/qr?type=missing-dues|standing-order. */
+type qr = {spd: string}
+
 module Decode = {
   open Json.Decode
 
@@ -82,6 +86,8 @@ module Decode = {
   })
 
   let commented = array(commentedTransaction)
+
+  let qr = object(field => {spd: field.required("spd", string)})
 
   let paymentStats = object(field => {
     windowFrom: field.required("window_from", string),

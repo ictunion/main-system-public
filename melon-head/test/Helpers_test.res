@@ -78,3 +78,26 @@ describe("OfficeData", () => {
     t->expect(d->Data.Day.toString)->Expect.toBe("2025-03-01")
   })
 })
+
+describe("PaymentQr.filename", () => {
+  test("adds the zero-padded local date", t => {
+    t
+    ->expect(
+      PaymentQr.filename(~memberNumber=42, ~now=Date.makeWithYMD(~year=2026, ~month=0, ~day=5)),
+    )
+    ->Expect.toBe("qr-42-missing-dues-2026-01-05.png")
+  })
+})
+
+describe("PaymentQr.spdField", () => {
+  let spd = "SPD*1.0*ACC:CZ6508000000001122334455*AM:1200.00*CC:CZK*X-VS:42"
+
+  test("reads a key's value", t => {
+    t->expect(PaymentQr.spdField(spd, "AM"))->Expect.toEqual(Some("1200.00"))
+    t->expect(PaymentQr.spdField(spd, "CC"))->Expect.toEqual(Some("CZK"))
+  })
+
+  test("is None for a missing key", t => {
+    t->expect(PaymentQr.spdField(spd, "FRQ"))->Expect.toEqual(None)
+  })
+})

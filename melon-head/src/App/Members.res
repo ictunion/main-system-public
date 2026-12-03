@@ -165,6 +165,11 @@ module SectoralFilter = {
     </Form.CheckboxButton>
 }
 
+let applyFilters = (arr: array<MemberData.summary>, ~sectoral, ~query) => {
+  let matchesQuery = MemberFilter.matches(query)
+  arr->Array.filter(m => (!sectoral || Array.length(m.workplaceIds) == 0) && matchesQuery(m))
+}
+
 // We could use Functor module to generate these but would probably make it harder for people to understand what is going on
 
 module All = {
@@ -175,11 +180,10 @@ module All = {
 
     let (filterSectoral, setFilterSectoral) = React.useState(_ => false)
 
-    let displayedMembers = if filterSectoral {
-      members->RemoteData.map(arr => arr->Array.filter(m => Array.length(m.workplaceIds) == 0))
-    } else {
-      members
-    }
+    let (query, setQuery) = React.useState(_ => "")
+
+    let displayedMembers =
+      members->RemoteData.map(applyFilters(_, ~sectoral=filterSectoral, ~query))
 
     let openNewMembersTab = _ => {
       RescriptReactRouter.push(Some(MemberData.NewMember)->tabToUrl)
@@ -194,22 +198,25 @@ module All = {
     <div className={styles["membersTab"]}>
       <Button.Panel>
         <SectoralFilter checked=filterSectoral onChange={() => setFilterSectoral(v => !v)} />
+        <MemberFilter value=query onChange={q => setQuery(_ => q)} />
       </Button.Panel>
       <MemberSummaryTable
         data=displayedMembers
         onNoteClick={(id, note) => openNewNoteModal(id, note)}
         columns={Array.concat(MemberSummaryTable.defaultColumns, [MemberSummaryTable.LeftOn])}
       >
-        <p> {React.string("Currently there are no member.")} </p>
-        <p>
-          <small>
-            {React.string(
-              "To create a member you'll need confirm (and generate account) for some of ",
-            )}
-            <a onClick=openNewMembersTab> {React.string("new members")} </a>
-            {React.string(".")}
-          </small>
-        </p>
+        <MemberFilter.Empty query>
+          <p> {React.string("Currently there are no member.")} </p>
+          <p>
+            <small>
+              {React.string(
+                "To create a member you'll need confirm (and generate account) for some of ",
+              )}
+              <a onClick=openNewMembersTab> {React.string("new members")} </a>
+              {React.string(".")}
+            </small>
+          </p>
+        </MemberFilter.Empty>
       </MemberSummaryTable>
     </div>
   }
@@ -223,11 +230,10 @@ module New = {
 
     let (filterSectoral, setFilterSectoral) = React.useState(_ => false)
 
-    let displayedMembers = if filterSectoral {
-      members->RemoteData.map(arr => arr->Array.filter(m => Array.length(m.workplaceIds) == 0))
-    } else {
-      members
-    }
+    let (query, setQuery) = React.useState(_ => "")
+
+    let displayedMembers =
+      members->RemoteData.map(applyFilters(_, ~sectoral=filterSectoral, ~query))
 
     let openNewMemberModal = _ =>
       Modal.Interface.openModal(modal, newMemberModal(~api, ~modal, ~refreshMembers))
@@ -244,22 +250,25 @@ module New = {
           <Button onClick=openNewMemberModal> {React.string("Add New Member")} </Button>
         </SessionContext.RequireRole>
         <SectoralFilter checked=filterSectoral onChange={() => setFilterSectoral(v => !v)} />
+        <MemberFilter value=query onChange={q => setQuery(_ => q)} />
       </Button.Panel>
       <MemberSummaryTable
         data=displayedMembers
         onNoteClick={(id, note) => openNewNoteModal(id, note)}
         columns=MemberSummaryTable.defaultColumns
       >
-        <p> {React.string("There are no new members who need to be onboarded.")} </p>
-        <SessionContext.RequireRole anyOf=[Session.SuperPowers]>
-          <p>
-            <small>
-              {React.string("Maybe you want to ")}
-              <a onClick=openNewMemberModal> {React.string("create a new one")} </a>
-              {React.string("?")}
-            </small>
-          </p>
-        </SessionContext.RequireRole>
+        <MemberFilter.Empty query>
+          <p> {React.string("There are no new members who need to be onboarded.")} </p>
+          <SessionContext.RequireRole anyOf=[Session.SuperPowers]>
+            <p>
+              <small>
+                {React.string("Maybe you want to ")}
+                <a onClick=openNewMemberModal> {React.string("create a new one")} </a>
+                {React.string("?")}
+              </small>
+            </p>
+          </SessionContext.RequireRole>
+        </MemberFilter.Empty>
       </MemberSummaryTable>
     </div>
   }
@@ -276,11 +285,10 @@ module Current = {
 
     let (filterSectoral, setFilterSectoral) = React.useState(_ => false)
 
-    let displayedMembers = if filterSectoral {
-      members->RemoteData.map(arr => arr->Array.filter(m => Array.length(m.workplaceIds) == 0))
-    } else {
-      members
-    }
+    let (query, setQuery) = React.useState(_ => "")
+
+    let displayedMembers =
+      members->RemoteData.map(applyFilters(_, ~sectoral=filterSectoral, ~query))
 
     let openNewMembersTab = _ => {
       RescriptReactRouter.push(Some(MemberData.NewMember)->tabToUrl)
@@ -295,22 +303,25 @@ module Current = {
     <div className={styles["membersTab"]}>
       <Button.Panel>
         <SectoralFilter checked=filterSectoral onChange={() => setFilterSectoral(v => !v)} />
+        <MemberFilter value=query onChange={q => setQuery(_ => q)} />
       </Button.Panel>
       <MemberSummaryTable
         data=displayedMembers
         onNoteClick={(id, note) => openNewNoteModal(id, note)}
         columns=MemberSummaryTable.defaultColumns
       >
-        <p> {React.string("There are no members yet.")} </p>
-        <p>
-          <small>
-            {React.string(
-              "To create a member you'll need confirm (and generate account) for some of ",
-            )}
-            <a onClick=openNewMembersTab> {React.string("new members")} </a>
-            {React.string(".")}
-          </small>
-        </p>
+        <MemberFilter.Empty query>
+          <p> {React.string("There are no members yet.")} </p>
+          <p>
+            <small>
+              {React.string(
+                "To create a member you'll need confirm (and generate account) for some of ",
+              )}
+              <a onClick=openNewMembersTab> {React.string("new members")} </a>
+              {React.string(".")}
+            </small>
+          </p>
+        </MemberFilter.Empty>
       </MemberSummaryTable>
     </div>
   }
@@ -337,14 +348,12 @@ module Past = {
         }
       )
 
-    let displayedMembers = members->RemoteData.map(arr => {
-      let filtered = if filterSectoral {
-        arr->Array.filter(m => Array.length(m.workplaceIds) == 0)
-      } else {
-        arr
-      }
-      sortByLeftAt(filtered)
-    })
+    let (query, setQuery) = React.useState(_ => "")
+
+    let displayedMembers =
+      members->RemoteData.map(arr =>
+        arr->applyFilters(~sectoral=filterSectoral, ~query)->sortByLeftAt
+      )
 
     let openNewNoteModal = (uuid, note) =>
       Modal.Interface.openModal(
@@ -355,13 +364,16 @@ module Past = {
     <div className={styles["membersTab"]}>
       <Button.Panel>
         <SectoralFilter checked=filterSectoral onChange={() => setFilterSectoral(v => !v)} />
+        <MemberFilter value=query onChange={q => setQuery(_ => q)} />
       </Button.Panel>
       <MemberSummaryTable
         data=displayedMembers
         onNoteClick={(id, note) => openNewNoteModal(id, note)}
         columns={Array.concat(MemberSummaryTable.defaultColumns, [MemberSummaryTable.LeftOn])}
       >
-        <p> {React.string("There are no ex-members.")} </p>
+        <MemberFilter.Empty query>
+          <p> {React.string("There are no ex-members.")} </p>
+        </MemberFilter.Empty>
       </MemberSummaryTable>
     </div>
   }

@@ -44,3 +44,20 @@ test("admin adds and deletes a dues note on the missing dues page", async ({ pag
     { method: "DELETE", path: `/notes/member_dues/${ids.member}/${note.id}`, body: null },
   ]);
 });
+
+test("QR icon next to missed months downloads the missing-dues code", async ({ page }) => {
+  await login(page);
+  const year = new Date().getFullYear();
+  await mockApi(page, {
+    "GET /session/current": session(["list-members"], ["payment-history"]),
+    "GET /members/current": [fixture("member_summary")],
+    [`GET /payments/${year}/missing`]: [fixture("payment_missing_member")],
+    [`GET /payments/${year}/commented`]: [],
+    "GET /payments/42/qr": fixture("payment_qr"),
+  });
+
+  await page.goto("/missing-dues");
+  const download = page.waitForEvent("download");
+  await page.getByRole("button", { name: "Download missing dues QR code" }).click();
+  expect((await download).suggestedFilename()).toMatch(/^qr-42-missing-dues-\d{4}-\d{2}-\d{2}\.png$/);
+});

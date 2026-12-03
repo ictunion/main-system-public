@@ -14,7 +14,7 @@ buildNpmPackage {
     python312
   ];
   src = nix-gitignore.gitignoreSource [] ./.;
-  npmDepsHash = "sha256-pSOD8d0Nk8flCkqdwUqynidVJx3pOn4vu6DBo1tLN/Q=";
+  npmDepsHash = "sha256-b+zjO0U7TIRjbVM95wMNtj2Rr/a4S9Ure84z2YeMDSc=";
 
   configurePhase = ''
     echo '${config-json}' > config.json

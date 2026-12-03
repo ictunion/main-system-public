@@ -37,6 +37,7 @@ let cases: array<(string, string, JSON.t => result<unit, string>)> = {
     c("payment_missing_member", "has_ever_paid", PaymentData.Decode.missingPaymentMember),
     c("payment_commented_transaction", "admin_comment", PaymentData.Decode.commentedTransaction),
     c("payment_stats", "liable_members", PaymentData.Decode.paymentStats),
+    c("payment_qr", "spd", PaymentData.Decode.qr),
   ]
 }
 

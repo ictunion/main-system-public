@@ -47,6 +47,7 @@ backend, Keycloak or `config.json`.
 | `Fixture.res`, `Render.res` | Shared helpers: load and edit fixtures, server-render with a given session |
 | `Decoders_test.res` | Every decoder in `src/Data/` reads its fixture and refuses a missing or mistyped field |
 | `Helpers_test.res` | `viewPaddedNumber`, `YearMonthFilter`, `Data.Day`, office titles |
+| `MemberFilter_test.res` | Member filter matching (number, names, case, diacritics, leading zeros) and its no-match empty state |
 | `Gates_test.res` | `RequireRole`, `RequireBankRole`, `RequireFeature`, `Page` roles, admin vs rep on `WorkplaceDetail` |
 
 ## Running locally
@@ -69,10 +70,10 @@ every `/api/*` request (Orca and the bank API) with the fixtures above. Roles co
 
 | File (`melon-head/e2e/`) | Flow |
 |---|---|
-| `members.spec.ts` | Member list to member detail; adding a note sends a `PATCH …/note`; the Payments tab shows bank API payments |
+| `members.spec.ts` | Member list to member detail; the filter narrows the list by name or number; adding a note sends a `PATCH …/note`; the Payments tab shows bank API payments; the QR Codes tab shows the missing-dues QR Platba code (PNG download; "nothing to pay" on `204`) |
 | `applications.spec.ts` | Admin accepts a verified application |
 | `workplaces.spec.ts` | Workplace list to detail; editing sends the changed fields in a `PATCH` |
-| `missing-dues.spec.ts` | Missing dues lists a member from the bank API; adding and deleting a dues note |
+| `missing-dues.spec.ts` | Missing dues lists a member from the bank API; adding and deleting a dues note; the QR icon downloads the missing-dues PNG |
 | `workplace-rep.spec.ts` | A rep sees only their workplace and is refused on `/members` |
 
 ```bash

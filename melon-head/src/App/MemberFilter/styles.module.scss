@@ -1,0 +1,20 @@
+// Matches Form's `.checkbox-button` (e.g. "Sectoral Members only") it sits next to.
+.input {
+    font: inherit;
+    font-weight: 600;
+    letter-spacing: 0.8px;
+    padding: 6px 12px;
+    border-radius: 4px;
+    border: 1px solid var(--color4);
+    background: var(--color2);
+    color: var(--color4);
+
+    &::placeholder {
+        color: var(--color4);
+        opacity: 0.6;
+    }
+
+    &:focus {
+        outline: 1px solid var(--color4);
+    }
+}

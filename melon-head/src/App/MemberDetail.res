@@ -629,6 +629,7 @@ type tabs =
   | Files
   | Occupations
   | Payments
+  | QrCodes
   | Workplace
 
 let viewOccupation = (
@@ -925,7 +926,10 @@ let make = (~api, ~bankApi, ~bankEnabled, ~id, ~modal) => {
         React.null
       }}
       {if canSeePayments {
-        <Tabbed.Tab value=Payments handlers=tabHandlers> {React.string("Payments")} </Tabbed.Tab>
+        <>
+          <Tabbed.Tab value=Payments handlers=tabHandlers> {React.string("Payments")} </Tabbed.Tab>
+          <Tabbed.Tab value=QrCodes handlers=tabHandlers> {React.string("QR Codes")} </Tabbed.Tab>
+        </>
       } else {
         React.null
       }}
@@ -978,13 +982,21 @@ let make = (~api, ~bankApi, ~bankEnabled, ~id, ~modal) => {
       React.null
     }}
     {if canSeePayments {
-      <Tabbed.Content tab=Payments handlers=tabHandlers>
-        {switch detail {
-        | Success(d) =>
-          <PaymentHistory paymentsData joinDate={PaymentHistory.joinDateOf(d)} leftAt=d.leftAt />
-        | _ => <Loading />
-        }}
-      </Tabbed.Content>
+      <>
+        <Tabbed.Content tab=Payments handlers=tabHandlers>
+          {switch detail {
+          | Success(d) =>
+            <PaymentHistory paymentsData joinDate={PaymentHistory.joinDateOf(d)} leftAt=d.leftAt />
+          | _ => <Loading />
+          }}
+        </Tabbed.Content>
+        <Tabbed.Content tab=QrCodes handlers=tabHandlers>
+          {switch detail {
+          | Success(d) => <PaymentQr bankApi memberNumber=d.memberNumber />
+          | _ => <Loading />
+          }}
+        </Tabbed.Content>
+      </>
     } else {
       React.null
     }}
