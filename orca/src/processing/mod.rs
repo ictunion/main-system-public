@@ -310,10 +310,13 @@ async fn process_new_member_created(
 
 async fn send_email(config: &Config, message: Message) -> Result<(), ProcessingError> {
     let creds = Credentials::new(config.smtp_user.clone(), config.smtp_password.clone());
-    let mailer: AsyncSmtpTransport<Tokio1Executor> =
+    // A URL (e.g. `smtp://localhost:1025` for local Mailpit) picks port and TLS; a bare host is an implicit-TLS relay.
+    let builder = if config.smtp_host.contains("://") {
+        AsyncSmtpTransport::<Tokio1Executor>::from_url(&config.smtp_host)?
+    } else {
         AsyncSmtpTransport::<Tokio1Executor>::relay(&config.smtp_host)?
-            .credentials(creds)
-            .build();
+    };
+    let mailer: AsyncSmtpTransport<Tokio1Executor> = builder.credentials(creds).build();
 
     mailer.send(message).await?;
     Ok(())

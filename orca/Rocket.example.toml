@@ -11,7 +11,9 @@ admin_host = "http://localhost:1234"
 log_level = "debug"
 
 # Email (smtp) configuration
-smtp_host = "mail.ictunion.cz"
+# Local Mailpit from docker-compose (web UI: http://localhost:8025).
+# A bare host (e.g. "mail.ictunion.cz") connects with implicit TLS on port 465.
+smtp_host = "smtp://localhost:1025"
 smtp_user = "noreply@ictunion.cz"
 smtp_password = ""
 

@@ -36,3 +36,12 @@ services:
       - "8180:8180"
     depends_on:
       - postgres
+  mailpit:
+    image: axllent/mailpit:v1.27
+    environment:
+      # Orca always sends credentials; accept any over plain SMTP
+      MP_SMTP_AUTH_ACCEPT_ANY: "true"
+      MP_SMTP_AUTH_ALLOW_INSECURE: "true"
+    ports:
+      - "1025:1025" # SMTP
+      - "8025:8025" # web UI

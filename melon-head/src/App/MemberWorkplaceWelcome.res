@@ -8,7 +8,7 @@ let make = (~api, ~id, ~modal) => {
     enTemplate,
     csSubject: "Vítej v Odborové organizaci pracujících v ICT!",
     enSubject: "Welcome to the Trade union of workers in ICT!",
-    variables: _ => Dict.make(),
+    variables: detail => Dict.fromArray([("variable_symbol", Int.toString(detail.memberNumber))]),
   }
 
   <MemberWelcomeEmail api id modal preferences />

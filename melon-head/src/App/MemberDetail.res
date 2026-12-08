@@ -345,7 +345,7 @@ module Actions = {
   }
 
   @react.component
-  let make = (~status, ~modal, ~api, ~id, ~setDetail, ~hasSub, ~vcardButton) => {
+  let make = (~status, ~modal, ~api, ~id, ~setDetail, ~hasSub, ~hasWorkplace, ~vcardButton) => {
     let (oidError, setOidError) = React.useState(() => None)
     let (oidScheduled, setOidScheduled) = React.useState(() => false)
 
@@ -381,19 +381,23 @@ module Actions = {
       | NewMember =>
         <Button.Panel>
           vcardButton
-          <Button
-            variant=Button.Cta
-            onClick={_ => RescriptReactRouter.push("/members/" ++ Uuid.toString(id) ++ "/welcome")}
-          >
-            {React.string("Send welcome email")}
-          </Button>
-          <Button
-            variant=Button.Cta
-            onClick={_ =>
-              RescriptReactRouter.push("/members/" ++ Uuid.toString(id) ++ "/workplacewelcome")}
-          >
-            {React.string("Send workplace welcome email")}
-          </Button>
+          {if hasWorkplace {
+            <Button
+              variant=Button.Cta
+              onClick={_ =>
+                RescriptReactRouter.push("/members/" ++ Uuid.toString(id) ++ "/workplacewelcome")}
+            >
+              {React.string("Send workplace welcome email")}
+            </Button>
+          } else {
+            <Button
+              variant=Button.Cta
+              onClick={_ =>
+                RescriptReactRouter.push("/members/" ++ Uuid.toString(id) ++ "/welcome")}
+            >
+              {React.string("Send welcome email")}
+            </Button>
+          }}
           <Button
             variant=Button.Cta
             onClick={_ =>
@@ -449,7 +453,12 @@ module MemberWorkplaceSelect = {
     }
 
     @react.component
-    let make = (~api, ~detail: MemberData.detail, ~workplaces: array<WorkplaceData.summary>) => {
+    let make = (
+      ~api,
+      ~detail: MemberData.detail,
+      ~setDetail,
+      ~workplaces: array<WorkplaceData.summary>,
+    ) => {
       let (workplaceId, setWorkplaceId) = React.useState(() => detail.workplaceId)
       // Assigning to a workplace (whether the plain PUT below or switching away
       // entirely) always clears representative status server-side -- mirror
@@ -495,6 +504,8 @@ module MemberWorkplaceSelect = {
 
         setWorkplaceId(_ => newWorkplaceId)
         setIsRepresentative(_ => false)
+        // keep page detail in sync so the welcome email button follows the workplace
+        setDetail(prev => prev->RemoteData.map(d => {...d, MemberData.workplaceId: newWorkplaceId}))
       }
 
       let onRepresentativeChange = (workplaceId, e) => {
@@ -555,7 +566,7 @@ module MemberWorkplaceSelect = {
   }
 
   @react.component
-  let make = (~api, ~detail: Api.webData<MemberData.detail>) => {
+  let make = (~api, ~detail: Api.webData<MemberData.detail>, ~setDetail) => {
     let (workplaces, _, _) =
       api->Hook.getData(
         ~path="/workplaces/assignable",
@@ -564,7 +575,7 @@ module MemberWorkplaceSelect = {
 
     {
       switch (detail, workplaces) {
-      | (Success(detail), Success(workplaces)) => <Active api detail workplaces />
+      | (Success(detail), Success(workplaces)) => <Active api detail setDetail workplaces />
       | _ => <Loading />
       }
     }
@@ -889,7 +900,7 @@ let make = (~api, ~bankApi, ~bankEnabled, ~id, ~modal) => {
           <Chip.MemberStatus value=status />
         </dd>
         <SessionContext.RequireRole anyOf=[Session.ManageWorkplaces]>
-          <MemberWorkplaceSelect api detail />
+          <MemberWorkplaceSelect api detail setDetail />
         </SessionContext.RequireRole>
       </dl>
     </header>
@@ -1022,7 +1033,16 @@ let make = (~api, ~bankApi, ~bankEnabled, ~id, ~modal) => {
     | (Success(s), Success(d)) =>
       let vcardButton = <VCard.Member detail=d />
       if canManageMembers {
-        <Actions status=s modal api id setDetail hasSub={d.sub->Option.isSome} vcardButton />
+        <Actions
+          status=s
+          modal
+          api
+          id
+          setDetail
+          hasSub={d.sub->Option.isSome}
+          hasWorkplace={d.workplaceId->Option.isSome}
+          vcardButton
+        />
       } else {
         <Button.Panel> vcardButton </Button.Panel>
       }

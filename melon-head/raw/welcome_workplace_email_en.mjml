@@ -1,43 +1,125 @@
 <mj-text font-size="24px">
-    Hello,
+    Hi,
 </mj-text>
 
 <mj-text>
-    Welcome to the ICT Union. We are very happy that you have decided to organise at your workplace and look forward to working with you.
-</mj-text>
-<mj-text>
-    Our union operates at two levels: we organise at the sectoral level, where you may or may not be involved, and also at some specific workplaces. If you are applying from a workplace, I'm sure you already have a basic understanding of your specific part of the union works. If not, be sure to email this email (<a href='mailto:info@ictunion.cz'>info@ictunion.cz</a>) or call +420 775 319 271.
+    It's great that you're joining us. :)
 </mj-text>
 
 <mj-text>
-    Membership meetings are held on the first Wednesday of every month:<br/>
-    Meeting Agenda: <br/>
-    <a href='https://docs.google.com/document/d/1YL1ZPCjJ_CCn2aw7mTNK6_l0hi0-CiMT6-fkvGxaLDI/edit?usp=sharing'>https://docs.google.com/document/d/1YL1ZPCjJ_CCn2aw7mTNK6_l0hi0-CiMT6-fkvGxaLDI/edit?usp=sharing</a>
+    Building your power works on two levels — you can be active at the sectoral level, and then, most importantly, at your workplace. If you’re registering on behalf of your workplace, you surely already have basic information about how your workplace operates. If not, please send an email to (<a href='mailto:info@ictunion.cz'>info@ictunion.cz</a>) or call +420 775 319 271.
 </mj-text>
 
 <mj-text>
-    To help us all navigate how the union works, we have a wiki: <a href='https://wiki.ictunion.cz'>wiki.ictunion.cz</a>
+    This email is about membership dues, where to find more information, and how you can organize with others in person and in between meetings.
+</mj-text>
+
+<mj-text font-size="20px">
+    Why membership dues are important
 </mj-text>
 
 <mj-text>
-    You will be asked for a username and password. Don't worry, you can create the password by "resetting" it with the email you used when signing up.
+    <b>Dues are a way to keep unions independent, well-organized, and therefore strong.</b>
+    We use the dues to pay our organizers and lawyers.
+    In addition, we produce materials such as flyers and posters for group events, training sessions, and other activities aimed at raising awareness and recruiting new members.
+    We take all financial decisions collectively.
 </mj-text>
 
 <mj-text>
-    You will also receive an email about paying dues.
+    The membership fee is paid monthly and has a minimum and maximum amount.
+    The maximum membership fee is 680 CZK.
+    The minimum amount varies depending on your total gross monthly income.
+</mj-text>
+
+<mj-table font-size="12px">
+    <tr style="border-bottom:1px solid #237fa8;text-align:left;padding:15px 0;">
+        <th style="padding: 5px 15px;text-align:right;">The total gross income is</th>
+        <th style="padding: 5px 15px;">the minimum amount<br> of the membership fee</th>
+    </tr>
+    <tr style="border-bottom:1px solid #237fa8;">
+        <td style="padding: 5px 15px;text-align:right">greater than or equal to 48,860 CZK</td>
+        <td style="padding: 5px 15px;">340 CZK</td>
+    </tr>
+    <tr  style="border-bottom:1px solid #237fa8;">
+        <td style="padding: 5px 15px;text-align:right">less than 48,860 CZK and<br>
+    greater than or equal to 24,430 CZK</td>
+        <td style="padding: 5px 15px;">238 CZK</td>
+    </tr>
+    <tr>
+        <td style="padding: 5px 15px;text-align:right">less than 24,430 CZK</td>
+        <td style="padding: 5px 15px">34 CZK</td>
+    </tr>
+</mj-table>
+
+<mj-text>
+    So, if your monthly gross income from one job is 30,000 CZK and from the other 5,000 CZK,
+    you fall into the second category and must pay at least 238 CZK each month, up to a maximum of 680 CZK.
+    You can find more information on <a href='https://ictunion.cz/cs/caste-dotazy/#09-union-fees'>the website in the FAQ section</a>.
+</mj-text>
+
+<mj-text font-size="20px">
+    Specific payment information for you
 </mj-text>
 
 <mj-text>
-    To let you know what's going on, we also have a union Signal where we post weekly updates on what's been happening in the union. If you don't have Signal at this time but would like to join, you can read about Signal on our wiki <a href='https://wiki.ictunion.cz/members/community/signal.html'>https://wiki.ictunion.cz/members/community/signal.html</a><br/>
-    To join you can click this link to request access to the Signal group: <a href='https://signal.group/#CjQKILmAKt_H0ndPmr31v6IOPqG5c36dNPp0L-3xGnJDpq2nEhAaoddgIDylajThnT21XKHu'>https://signal.group/#CjQKILmAKt_H0ndPmr31v6IOPqG5c36dNPp0L-3xGnJDpq2nEhAaoddgIDylajThnT21XKHu</a>
+    Please send membership dues to our union’s bank account
+    by the 20th of each month: <b>2802034324 / 2010</b>.
+    I recommend setting up a standing order for this payment.
 </mj-text>
 
 <mj-text>
-    I look forward to seeing you at some of the meetings,
+    To simplify the administration of membership dues, each member receives their own variable symbol.
+    Please send your membership dues payment using this variable symbol: <b>{{variable_symbol}}</b> and this constant symbol: <b>4710</b>
 </mj-text>
 
 <mj-text>
-    Za ICT odbory,<br/>
+    If you have any questions or need more information about the dues, please feel free to contact me.
+</mj-text>
+
+<mj-text font-size="20px">
+    Further Information
+</mj-text>
+
+<mj-text font-size="16px">
+    Member Meetings
+</mj-text>
+
+<mj-text>
+    Member meetings are held on the first Wednesday of every month here: https://meet.systemli.org/ICTUnionMembersMeeting<br/>
+    Meeting agenda (in English): <br/>
+    <a href='https://nextcloud.ictunion.cz/f/21843'>https://nextcloud.ictunion.cz/f/21843</a>
+</mj-text>
+
+<mj-text font-size="16px">
+    Union wiki
+</mj-text>
+
+<mj-text>
+    To help you better understand how we work together, we have a wiki: <a href='https://wiki.ictunion.cz'>wiki.ictunion.cz</a>. 
+    You can log in to the wiki using your Keycloak account. Your username is the email address listed on your union membership application. 
+    You can reset your password using the “Forgot Password” feature.
+</mj-text>
+
+<mj-text font-size="16px">
+    Signal
+</mj-text>
+
+<mj-text>
+    We have a union group on Signal for group communication. 
+    If you don’t have Signal right now but would like to join, here’s a brief guide on our wiki <a href='https://wiki.ictunion.cz/members/community/signal.html'>https://wiki.ictunion.cz/members/community/signal.html</a><br/>
+    To be added to the group, click this link: <a href='https://signal.group/#CjQKILmAKt_H0ndPmr31v6IOPqG5c36dNPp0L-3xGnJDpq2nEhAaoddgIDylajThnT21XKHu'>https://signal.group/#CjQKILmAKt_H0ndPmr31v6IOPqG5c36dNPp0L-3xGnJDpq2nEhAaoddgIDylajThnT21XKHu</a>
+</mj-text>
+
+<mj-button href='https://signal.group/#CjQKILmAKt_H0ndPmr31v6IOPqG5c36dNPp0L-3xGnJDpq2nEhAaoddgIDylajThnT21XKHu'>
+    Join us on Signal
+</mj-button>
+
+<mj-text>
+    I look forward to seeing you at the next event!
+</mj-text>
+
+<mj-text>
+    On behalf of the ICT Union,<br/>
     Daniil Svirin<br/>
-    Tel: +420 777 350 557<br/>
+    Phone: +420 777 350 557<br/>
 </mj-text>

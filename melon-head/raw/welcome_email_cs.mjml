@@ -3,11 +3,22 @@
 </mj-text>
 
 <mj-text>
-    vítej do Odborové organizace pracujících v ICT. Jsem moc rád, že jsi součástí odborů!
+    je super, že se přidáváš. :)
+</mj-text>
+
+<mj-text>
+    Tento mail je o příspěvcích a o tom, kde seženeš další info a jak se můžeš organizovat s ostatními naživo i mezi schůzemi.
 </mj-text>
 
 <mj-text font-size="20px">
-    Informace o členských příspěvcích
+    Proč jsou příspěvky důležité
+</mj-text>
+
+<mj-text>
+    <b>Příspěvky jsou způsob, jak mít odbory nezávislé a dobře organizované a tedy silné.</b>
+    Z příspěvků platíme totiž naše organizátory*ky a právníky*čky.
+    Dále pak věci jako letáky a plakáty na kolektivní akce, tréninky i další akce za účelem zvýšení povědomí a náboru nových členů*ek.
+    Všechna rozhodnutí ohledně peněz provádíme kolektivně.
 </mj-text>
 
 <mj-text>
@@ -37,25 +48,13 @@
 </mj-table>
 
 <mj-text>
-    Tedy pokud je Váš měsíční hrubý příjem z jedné práce 30.000 Kč a z druhé 5.000 Kč,
-    spadáte do druhé kategorie a musíte každý měsíc platit alespoň 238 Kč, maximálně však 680 Kč.
-    Více informací můžeš najít na <a href='https://ictunion.cz/cs/caste-dotazy/#09-union-fees'>webu v sekci FAQ</a>.
+    Tedy pokud je Tvůj měsíční hrubý příjem z jedné práce 30.000 Kč a z druhé 5.000 Kč,
+    spadáš do druhé kategorie a musíš každý měsíc platit alespoň 238 Kč, maximálně však 680 Kč.
+    Více informací najdeš na <a href='https://ictunion.cz/cs/caste-dotazy/#09-union-fees'>webu v sekci FAQ</a>.
 </mj-text>
 
 <mj-text font-size="20px">
-    Proč jsou příspěvky důležité
-</mj-text>
-
-<mj-text>
-    <b>Příspěvky jsou způsob, jak mít odbory nezávislé a samostatné.</b>
-    Z příspěvků platíme naše organizátory*ky a právníky*čky.
-    Dále také věci jako letáky a plakáty na kolektivní akce.
-    Také díky nim organizujeme odborové akce za účelem zvýšení povědomí a náboru nových členů*ek.
-    Všechna rozhodnutí ohledně peněz se provádějí kolektivně.
-</mj-text>
-
-<mj-text font-size="20px">
-    Specifické informace pro tebe
+    Specifické informace o platbách pro tebe
 </mj-text>
 
 <mj-text>
@@ -65,14 +64,12 @@
 </mj-text>
 
 <mj-text>
-    Pro jednodušší administraci členských poplatků dostává každý člen a
-    každá členka svůj variabilní symbol.
-    Platbu členského poplatku posílej pod tímto variabilním symbolem: <b>{{variable_symbol}}</b>
-    a konstantním symbolem: <b>4710</b>
+    Pro jednodušší administraci členských poplatků dostává každý člen a každá členka svůj variabilní symbol.
+    Platbu členského poplatku posílej pod tímto variabilním symbolem: <b>{{variable_symbol}}</b> a konstantním symbolem: <b>4710</b>
 </mj-text>
 
 <mj-text>
-    Pokud máš otázky nebo potřebuješ více informací, neváhej se na mě obrátit.
+    Pokud máš otázky nebo potřebuješ více informací ohledně příspěvků, neváhej se na mě obrátit.
 </mj-text>
 
 <mj-text font-size="20px">
@@ -80,28 +77,41 @@
 </mj-text>
 
 <mj-text font-size="16px">
-    Signal
+    Členské schůzky
 </mj-text>
 
 <mj-text>
-    V odborech používáme na komunikaci převážně aplikaci Signal.
-    Tlačítkem níže se můžeš přidat do Signalové skupiny, která slouží pro distribuci informací.
+    Členské schůzky se konají každou první středu v měsíci zde https://meet.systemli.org/ICTUnionMembersMeeting<br/>
+    Agenda schůzky (v aj): <br/>
+    <a href='https://nextcloud.ictunion.cz/f/21843'>https://nextcloud.ictunion.cz/f/21843</a>
 </mj-text>
-
-<mj-button href='https://signal.group/#CjQKILmAKt_H0ndPmr31v6IOPqG5c36dNPp0L-3xGnJDpq2nEhAaoddgIDylajThnT21XKHu'>
-    Přidej se na Signalu
-</mj-button>
 
 <mj-text font-size="16px">
     Odborová wiki
 </mj-text>
 
 <mj-text>
-    Taky jsme spustili odborovou wiki stránku <a href='https://wiki.ictunion.cz'>wiki.ictunion.cz</a>. Přihlásit do wiki se můžeš pomocí Keycloak účtu. Tvoje uživatelské jméno je email uvedený na přihlášce do odborů. Heslo si nastavíš pomocí funkce "Zapomenuté heslo".
+    Pro lepší orientaci v tom, jak spolu fungujeme, máme wiki: <a href='https://wiki.ictunion.cz'>wiki.ictunion.cz</a>. 
+    Přihlásit do wiki se můžeš pomocí Keycloak účtu. Tvoje uživatelské jméno je email uvedený na přihlášce do odborů. 
+    Heslo si nastavíš pomocí funkce "Zapomenuté heslo".
+</mj-text>
+
+<mj-text font-size="16px">
+    Signal
 </mj-text>
 
 <mj-text>
-    Těším se na setkání na nějaké ze schůzek nebo akcí,
+    Pro společnou komunikaci máme odborovou skupinu na aplikaci Signal. 
+    Pokud v této chvíli Signal nemáš, ale budeš se chtít připojit, tady je krátké info na naší wiki <a href='https://wiki.ictunion.cz/members/community/signal.html'>https://wiki.ictunion.cz/members/community/signal.html</a><br/>
+    Pro přidání do skupiny klikni na tento link: <a href='https://signal.group/#CjQKILmAKt_H0ndPmr31v6IOPqG5c36dNPp0L-3xGnJDpq2nEhAaoddgIDylajThnT21XKHu'>https://signal.group/#CjQKILmAKt_H0ndPmr31v6IOPqG5c36dNPp0L-3xGnJDpq2nEhAaoddgIDylajThnT21XKHu</a>
+</mj-text>
+
+<mj-button href='https://signal.group/#CjQKILmAKt_H0ndPmr31v6IOPqG5c36dNPp0L-3xGnJDpq2nEhAaoddgIDylajThnT21XKHu'>
+    Přidej se na Signalu
+</mj-button>
+
+<mj-text>
+    Těším se na setkání na nejbližší akci!
 </mj-text>
 
 <mj-text>
