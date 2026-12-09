@@ -1,0 +1,167 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\nSELECT h.first_name\n, h.last_name\n, h.date_of_birth\n, h.email\n, h.phone_number\n, h.address\n, h.city\n, h.postal_code\n, h.language\n, h.changed_at\n, h.changed_by\n, h.change_source\n, (SELECT NULLIF(concat_ws(' ', m.first_name, m.last_name), '')\n   FROM members AS m\n   WHERE m.sub = h.changed_by\n   LIMIT 1) AS \"changed_by_name?\"\nFROM members_history AS h\nWHERE h.member_id = $1\nORDER BY h.changed_at DESC\n",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "first_name",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "members_history",
+            "name": "first_name"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "last_name",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "members_history",
+            "name": "last_name"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "date_of_birth",
+        "type_info": "Date",
+        "origin": {
+          "Table": {
+            "table": "members_history",
+            "name": "date_of_birth"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "email",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "members_history",
+            "name": "email"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "phone_number",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "members_history",
+            "name": "phone_number"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "address",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "members_history",
+            "name": "address"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "city",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "members_history",
+            "name": "city"
+          }
+        }
+      },
+      {
+        "ordinal": 7,
+        "name": "postal_code",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "members_history",
+            "name": "postal_code"
+          }
+        }
+      },
+      {
+        "ordinal": 8,
+        "name": "language",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "members_history",
+            "name": "language"
+          }
+        }
+      },
+      {
+        "ordinal": 9,
+        "name": "changed_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "members_history",
+            "name": "changed_at"
+          }
+        }
+      },
+      {
+        "ordinal": 10,
+        "name": "changed_by",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "members_history",
+            "name": "changed_by"
+          }
+        }
+      },
+      {
+        "ordinal": 11,
+        "name": "change_source",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "members_history",
+            "name": "change_source"
+          }
+        }
+      },
+      {
+        "ordinal": 12,
+        "name": "changed_by_name?",
+        "type_info": "Text",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      false,
+      true,
+      true,
+      null
+    ]
+  },
+  "hash": "8db74612a86aa14946c7fffa27f53c1fcdb6472f3397d9676e10658da56319f2"
+}

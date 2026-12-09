@@ -133,3 +133,43 @@ test("filter narrows the member list by number or name", async ({ page }) => {
   await expect(page.getByText("Nováková")).toBeVisible();
   await expect(page.getByText("Král")).toBeVisible();
 });
+
+test("editing a member's email asks for confirmation and sends the edit to Orca", async ({
+  page,
+}) => {
+  const detail = fixture("member_detail");
+  const api = await mockApi(page, {
+    "GET /session/current": admin,
+    [`GET /members/${ids.member}`]: detail,
+    [`PATCH /members/${ids.member}`]: { ...detail, email: "jana.new@example.com", city: "Brno" },
+  });
+
+  await page.goto(`/members/${ids.member}`);
+  await page.getByRole("button", { name: "Edit", exact: true }).click();
+  await page.getByLabel("City", { exact: true }).fill("Brno");
+  await page.getByLabel("Email", { exact: true }).fill("Jana.New@example.com");
+  await page.getByRole("button", { name: "Save", exact: true }).click();
+
+  // The email is the login: nothing is sent before the change is confirmed
+  await expect(page.getByText("It is the member's login")).toBeVisible();
+  expect(api.calls.find((c) => c.method === "PATCH")).toBeUndefined();
+  await page.getByRole("button", { name: "Change email and save" }).click();
+
+  await expect(page.getByRole("button", { name: "Edit", exact: true })).toBeVisible();
+  await expect(page.getByText("jana.new@example.com").first()).toBeVisible();
+  expect(api.calls.find((c) => c.method === "PATCH")).toEqual({
+    method: "PATCH",
+    path: `/members/${ids.member}`,
+    body: {
+      first_name: "Jana",
+      last_name: "Nováková",
+      date_of_birth: "1990-04-12",
+      email: "Jana.New@example.com",
+      phone_number: "+420777123456",
+      address: "Ulice 1",
+      city: "Brno",
+      postal_code: "11000",
+      language: "cs",
+    },
+  });
+});

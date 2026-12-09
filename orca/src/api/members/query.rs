@@ -1,8 +1,8 @@
 use uuid::Uuid;
 
 use super::{
-    MemberDetail, MemberOffice, MemberOfficePatch, MemberStatusData, MemberSummary, NewMember,
-    NewMemberOffice, Note, Occupation, UpdateMember,
+    MemberDetail, MemberHistoryEntry, MemberOffice, MemberOfficePatch, MemberStatusData,
+    MemberSummary, NewMember, NewMemberOffice, Note, Occupation, UpdateMember,
 };
 use crate::api::files::FileInfo;
 use crate::data::{FileType, Id, Member, MemberNumber, Office};
@@ -316,6 +316,42 @@ FROM occupations
 WHERE member_id = $1
 AND deleted_at IS NULL
 ORDER BY created_at DESC
+"#,
+        id as _
+    )
+    .fetch_all(executor)
+    .await
+}
+
+pub async fn list_history<'a, E>(
+    executor: E,
+    id: Id<Member>,
+) -> sqlx::Result<Vec<MemberHistoryEntry>>
+where
+    E: sqlx::Executor<'a, Database = sqlx::Postgres>,
+{
+    sqlx::query_as!(
+        MemberHistoryEntry,
+        r#"
+SELECT h.first_name
+, h.last_name
+, h.date_of_birth
+, h.email
+, h.phone_number
+, h.address
+, h.city
+, h.postal_code
+, h.language
+, h.changed_at
+, h.changed_by
+, h.change_source
+, (SELECT NULLIF(concat_ws(' ', m.first_name, m.last_name), '')
+   FROM members AS m
+   WHERE m.sub = h.changed_by
+   LIMIT 1) AS "changed_by_name?"
+FROM members_history AS h
+WHERE h.member_id = $1
+ORDER BY h.changed_at DESC
 "#,
         id as _
     )
@@ -747,10 +783,90 @@ RETURNING members.id
     .await
 }
 
+/// Email and Keycloak account of a member, read with the row locked until the
+/// transaction ends, so concurrent edits of one member run one after another
+pub struct LockedMember {
+    pub email: String,
+    pub sub: Option<Uuid>,
+}
+
+pub async fn lock_member<'a, E>(executor: E, id: Id<Member>) -> sqlx::Result<LockedMember>
+where
+    E: sqlx::Executor<'a, Database = sqlx::Postgres>,
+{
+    sqlx::query_as!(
+        LockedMember,
+        "SELECT email, sub FROM members WHERE id = $1 FOR UPDATE",
+        id as _,
+    )
+    .fetch_one(executor)
+    .await
+}
+
+/// Serializes transactions that give a member this email. Email has no unique
+/// constraint (ex-members may reuse it), so without this lock two requests
+/// could both pass `current_member_with_email` and both write it.
+pub async fn lock_email<'a, E>(executor: E, email: &str) -> sqlx::Result<()>
+where
+    E: sqlx::Executor<'a, Database = sqlx::Postgres>,
+{
+    sqlx::query!("SELECT pg_advisory_xact_lock(hashtext(lower($1)))", email)
+        .execute(executor)
+        .await?;
+    Ok(())
+}
+
+/// Number of a current member (not left) other than `except` with this email,
+/// compared without case
+pub async fn current_member_with_email<'a, E>(
+    executor: E,
+    email: &str,
+    except: Option<Id<Member>>,
+) -> sqlx::Result<Option<MemberNumber>>
+where
+    E: sqlx::Executor<'a, Database = sqlx::Postgres>,
+{
+    sqlx::query_scalar!(
+        r#"
+SELECT member_number AS "member_number: MemberNumber"
+FROM members
+WHERE lower(email) = lower($1)
+  AND left_at IS NULL
+  AND ($2::uuid IS NULL OR id <> $2)
+LIMIT 1
+"#,
+        email,
+        except as _,
+    )
+    .fetch_optional(executor)
+    .await
+}
+
+/// Tells the `members_record_history` trigger who is changing the data. Local to
+/// the transaction, so a pooled connection never carries it into another one.
+pub async fn set_change_context<'a, E>(
+    executor: E,
+    changed_by: Uuid,
+    source: &str,
+) -> sqlx::Result<()>
+where
+    E: sqlx::Executor<'a, Database = sqlx::Postgres>,
+{
+    let changed_by = changed_by.to_string();
+    sqlx::query!(
+        "SELECT set_config('orca.changed_by', $1, true) AS changed_by, set_config('orca.change_source', $2, true) AS change_source",
+        changed_by,
+        source,
+    )
+    .fetch_one(executor)
+    .await?;
+    Ok(())
+}
+
 pub async fn update_member<'a, E>(
     executor: E,
     id: Id<Member>,
-    updated_member: UpdateMember,
+    updated_member: &UpdateMember,
 ) -> sqlx::Result<MemberDetail>
 where
     E: sqlx::Executor<'a, Database = sqlx::Postgres>,
@@ -764,11 +880,10 @@ SET first_name = $2
     , date_of_birth = $4
     , email = $5
     , phone_number = $6
-    , note = $7
-    , address = $8
-    , city = $9
-    , postal_code = $10
-    , language = $11
+    , address = $7
+    , city = $8
+    , postal_code = $9
+    , language = $10
 WHERE members.id = $1
 RETURNING members.id
 , member_number
@@ -796,11 +911,10 @@ RETURNING members.id
         updated_member.date_of_birth,
         updated_member.email,
         updated_member.phone_number,
-        updated_member.note,
         updated_member.address,
         updated_member.city,
         updated_member.postal_code,
-        updated_member.language as _,
+        updated_member.language,
     )
     .fetch_one(executor)
     .await

@@ -159,6 +159,7 @@ trait OidProvider {
     // caller's. Callers must check the caller's role before calling these.
     async fn create_user(&self, user: &NewUser) -> Result<Uuid, Error>;
     async fn remove_user(&self, id: Uuid) -> Result<(), Error>;
+    async fn update_user_email(&self, id: Uuid, email: &str) -> Result<(), Error>;
     async fn get_matching_users(&self, email: String) -> Result<Vec<User>, Error>;
     async fn connect_keycloak_user_and_group(
         &self,
@@ -284,6 +285,16 @@ impl Provider {
             ProviderState::Keycloak(k) => k.remove_user(id).await,
             #[cfg(test)]
             ProviderState::Fake(f) => f.remove_user(id).await,
+            ProviderState::Disconnected => Err(Error::Disabled),
+        }
+    }
+
+    /// Sets the user's email (they log in with it); the username stays as it is
+    pub async fn update_user_email(&self, id: Uuid, email: &str) -> Result<(), Error> {
+        match &self.0 {
+            ProviderState::Keycloak(k) => k.update_user_email(id, email).await,
+            #[cfg(test)]
+            ProviderState::Fake(f) => f.update_user_email(id, email).await,
             ProviderState::Disconnected => Err(Error::Disabled),
         }
     }

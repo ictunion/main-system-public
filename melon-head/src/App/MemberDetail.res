@@ -635,9 +635,72 @@ module FilesTab = {
   }
 }
 
+/* The change log of the member's personal data, newest first. Mounted only
+ while its tab is open; the page remounts it after an edit to refetch. */
+module HistoryTab = {
+  let viewValue = value => value == "" ? "—" : value
+
+  let viewAuthor = (entry: MemberData.historyEntry) => {
+    let who = switch (entry.changedByName, entry.changedBy) {
+    | (Some(name), _) => name
+    | (None, Some(sub)) => "Keycloak user " ++ sub->Uuid.toString->String.slice(~start=0, ~end=8)
+    | (None, None) => "manual SQL"
+    }
+    entry.changeSource->Option.mapOr(who, source => who ++ " (" ++ source ++ ")")
+  }
+
+  @react.component
+  let make = (~api: Api.t, ~detail: MemberData.detail) => {
+    let (historyData, _, _) =
+      api->Hook.getData(
+        ~path="/members/" ++ Uuid.toString(detail.id) ++ "/history",
+        ~decoder=Json.Decode.array(MemberData.Decode.historyEntry),
+      )
+
+    <div className={styles["occupations"]}>
+      {switch historyData {
+      | Success([]) => <p> {React.string("No changes recorded yet.")} </p>
+      | Success(entries) =>
+        <table>
+          <thead>
+            <tr>
+              <th> {React.string("When")} </th>
+              <th> {React.string("Changes")} </th>
+              <th> {React.string("By")} </th>
+            </tr>
+          </thead>
+          <tbody>
+            {entries
+            ->MemberData.historyChanges(~current=detail)
+            ->Array.mapWithIndex(((entry, changes), i) =>
+              <tr key={Int.toString(i)}>
+                <td> {entry.changedAt->Date.toLocaleString->React.string} </td>
+                <td>
+                  {changes
+                  ->Array.map(((label, old, new)) =>
+                    <div key=label>
+                      {React.string(label ++ ": " ++ viewValue(old) ++ " → " ++ viewValue(new))}
+                    </div>
+                  )
+                  ->React.array}
+                </td>
+                <td> {entry->viewAuthor->React.string} </td>
+              </tr>
+            )
+            ->React.array}
+          </tbody>
+        </table>
+      | Failure(err) => <p> {React.string(Api.showError(err))} </p>
+      | _ => <Loading />
+      }}
+    </div>
+  }
+}
+
 type tabs =
   | Metadata
   | Files
+  | History
   | Occupations
   | Payments
   | QrCodes
@@ -837,6 +900,23 @@ let make = (~api, ~bankApi, ~bankEnabled, ~id, ~modal) => {
   let canManageMembers =
     session->RemoteData.unwrap(~default=false, s => Session.hasRole(s, ~role=Session.ManageMembers))
 
+  let (editing, setEditing) = React.useState(() => false)
+  // Bumped on every save so the History tab refetches
+  let (historyVersion, setHistoryVersion) = React.useState(() => 0)
+
+  let saveEdit = edit =>
+    api
+    ->Api.patchJson(
+      ~path="/members/" ++ Uuid.toString(id),
+      ~decoder=MemberData.Decode.detail,
+      ~body=MemberData.Encode.edit(edit),
+    )
+    ->Future.mapOk(saved => {
+      setDetail(_ => RemoteData.Success(saved))
+      setEditing(_ => false)
+      setHistoryVersion(v => v + 1)
+    })
+
   <Page requireAnyRole=[ListMembers, ListOwnWorkplaceMembers] mainResource=detail>
     <header className={styles["header"]}>
       <h1 className={styles["title"]}>
@@ -904,7 +984,21 @@ let make = (~api, ~bankApi, ~bankEnabled, ~id, ~modal) => {
         </SessionContext.RequireRole>
       </dl>
     </header>
-    <DataGrid layout={isStaff ? layout : workplaceExecutiveLayout} data=detail />
+    {switch (editing, detail) {
+    | (true, Success(d)) =>
+      <MemberEditForm detail=d layout onSave=saveEdit onCancel={() => setEditing(_ => false)} />
+    | _ =>
+      <>
+        <DataGrid layout={isStaff ? layout : workplaceExecutiveLayout} data=detail />
+        {switch detail {
+        | Success(_) if canManageMembers =>
+          <Button.Panel>
+            <Button onClick={_ => setEditing(_ => true)}> {React.string("Edit")} </Button>
+          </Button.Panel>
+        | _ => React.null
+        }}
+      </>
+    }}
     <DataGrid
       data=mainOccupation
       layout={[
@@ -951,6 +1045,7 @@ let make = (~api, ~bankApi, ~bankEnabled, ~id, ~modal) => {
           /* Files are scanned membership applications -- signatures and identity
            documents. Staff only, regardless of workplace scope. */
           <Tabbed.Tab value=Files handlers=tabHandlers> {React.string("Files")} </Tabbed.Tab>
+          <Tabbed.Tab value=History handlers=tabHandlers> {React.string("History")} </Tabbed.Tab>
         </>
       } else {
         React.null
@@ -1020,6 +1115,12 @@ let make = (~api, ~bankApi, ~bankEnabled, ~id, ~modal) => {
         </Tabbed.Content>
         <Tabbed.Content tab=Files handlers=tabHandlers>
           <FilesTab api id />
+        </Tabbed.Content>
+        <Tabbed.Content tab=History handlers=tabHandlers>
+          {switch detail {
+          | Success(d) => <HistoryTab key={Int.toString(historyVersion)} api detail=d />
+          | _ => <Loading />
+          }}
         </Tabbed.Content>
       </>
     } else {

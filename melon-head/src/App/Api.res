@@ -83,7 +83,24 @@ let mapDecodingError = (res: result<'a, string>, response): result<'a, error> =>
   | Error(str) =>
     switch Json.decode(response, Decode.apiError) {
     | Ok(apiError) => Error(ApiError(apiError))
-    | Error(_) => Error(DecodingError(str, response))
+    | Error(_) =>
+      // Orca's 422 has its own shape: {"code": 422, "message", "errors": {field: [...]}}
+      switch response {
+      | Object(body) =>
+        switch (body->Dict.get("code"), body->Dict.get("errors")) {
+        | (Some(Number(422.)), Some(Object(errors))) =>
+          Error(
+            ApiError({
+              code: 422,
+              reason: "Unprocessable Entity",
+              description: "Orca refused the value of: " ++
+              errors->Dict.keysToArray->Array.join(", "),
+            }),
+          )
+        | _ => Error(DecodingError(str, response))
+        }
+      | _ => Error(DecodingError(str, response))
+      }
     }
   }
 }

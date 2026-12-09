@@ -15,6 +15,10 @@ pub const TREASURER_NOTIFICATION: Template = Template {
     name: "treasurer_notification",
 };
 
+pub const EMAIL_CHANGED: Template = Template {
+    name: "email_changed",
+};
+
 #[derive(Debug, Clone, Hash, Eq, PartialEq)]
 pub struct Template {
     name: &'static str,
@@ -86,6 +90,7 @@ impl<'a> Templates<'a> {
         self.load_template(path, &EMAIL_VERIFICATION)?;
         self.load_template(path, &NEW_APPLICATION_NOTICE)?;
         self.load_template(path, &TREASURER_NOTIFICATION)?;
+        self.load_template(path, &EMAIL_CHANGED)?;
         Ok(())
     }
 

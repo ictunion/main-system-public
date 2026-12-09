@@ -63,6 +63,7 @@ module Editor = {
 
     <form
       className={styles["editor"]}
+      autoComplete="off"
       onSubmit={e => {
         ReactEvent.Form.preventDefault(e)
         if trimmed != "" {

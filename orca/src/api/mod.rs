@@ -451,3 +451,12 @@ where
     let val = Option::<String>::deserialize(deserializer)?;
     Ok(val.map(|val| val.trim().to_owned()))
 }
+
+/// `trimmed_option` that also turns a blank value into `None`, so clearing a
+/// field in a form stores `NULL`. Pair it with `#[serde(default)]`.
+pub fn non_blank_option<'de, D>(deserializer: D) -> Result<Option<String>, D::Error>
+where
+    D: Deserializer<'de>,
+{
+    Ok(trimmed_option(deserializer)?.filter(|val| !val.is_empty()))
+}

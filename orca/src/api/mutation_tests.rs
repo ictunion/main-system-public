@@ -228,17 +228,104 @@ async fn member_send_email() {
 
 #[tokio::test]
 #[ignore = "needs postgres, see docs/testing.md"]
-async fn member_update() {
-    let app = TestApp::with_db().await;
+async fn member_update_case_only_email_is_no_email_change() {
+    let mut app = TestApp::with_db().await;
     let id = app.insert_member("m", None).await;
+    app.set_sub(id).await;
+    sqlx::query("UPDATE members SET email = 'Mixed@Example.com' WHERE id = $1")
+        .bind(id)
+        .execute(app.admin())
+        .await
+        .expect("mixed-case email");
 
-    let update = json!({ "email": "changed@example.com", "city": "Praha", "language": "en" });
+    let update = json!({ "email": "mixed@example.com", "city": "Praha", "language": "cs" });
     let (status, body) = app
         .admin_call(Method::PATCH, &format!("/members/{id}"), Some(update))
         .await;
     assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["email"], "mixed@example.com");
+    assert_eq!(app.oid.calls(), Vec::<String>::new(), "Keycloak untouched");
+    assert_eq!(
+        app.queued(),
+        [format!("SyncCiviCrmMember id: {id}")],
+        "no notice"
+    );
+}
+
+#[tokio::test]
+#[ignore = "needs postgres, see docs/testing.md"]
+async fn member_update() {
+    let mut app = TestApp::with_db().await;
+    let id = app.insert_member("m", None).await;
+    let sub = app.set_sub(id).await;
+    sqlx::query("UPDATE members SET note = 'keep me' WHERE id = $1")
+        .bind(id)
+        .execute(app.admin())
+        .await
+        .expect("set note");
+    // The admin making the change is a member too, so the history names them
+    let admin = app.insert_member("admin", None).await;
+    sqlx::query("UPDATE members SET sub = $1 WHERE id = $2")
+        .bind(ADMIN_SUB)
+        .bind(admin)
+        .execute(app.admin())
+        .await
+        .expect("pair admin");
+    let history = "SELECT count(*) FROM members_history WHERE member_id = $1";
+    let uri = format!("/members/{id}");
+
+    let update = json!({
+        "email": " Changed@Example.com ",
+        "first_name": " ",
+        "city": "Praha",
+        "language": "en",
+    });
+    let (status, body) = app
+        .admin_call(Method::PATCH, &uri, Some(update.clone()))
+        .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
     assert_eq!(body["email"], "changed@example.com");
+    assert_eq!(body["first_name"], Value::Null, "blank clears the field");
     assert_eq!(body["city"], "Praha");
+    assert_eq!(body["note"], "keep me", "the edit never touches the note");
+    assert_eq!(
+        app.oid.calls(),
+        [format!("update_user_email {sub} changed@example.com")]
+    );
+    assert_eq!(
+        app.queued(),
+        [
+            format!("SyncCiviCrmMember id: {id}"),
+            format!("MemberEmailChanged id: {id}"),
+        ]
+    );
+
+    // One row holding the values from before the edit, and who made it
+    assert_eq!(app.count(history, id).await, 1);
+    let (status, body) = app
+        .admin_call(Method::GET, &format!("{uri}/history"), None)
+        .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let old = &body[0];
+    assert_eq!(old["email"], "m@example.com");
+    assert_eq!(old["first_name"], "Member");
+    assert_eq!(old["city"], "Brno");
+    assert_eq!(old["changed_by"], ADMIN_SUB.to_string());
+    assert_eq!(old["change_source"], "admin");
+    assert_eq!(old["changed_by_name"], "Member admin");
+
+    // Saving the same values again changes nothing: no history row, no Keycloak call
+    let (status, body) = app.admin_call(Method::PATCH, &uri, Some(update)).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(app.queued(), [format!("SyncCiviCrmMember id: {id}")]);
+    // A note-only change keeps no history either
+    let note = json!({ "note": "new note" });
+    let (status, body) = app
+        .admin_call(Method::PATCH, &format!("{uri}/note"), Some(note))
+        .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(app.count(history, id).await, 1);
+    assert_eq!(app.oid.calls().len(), 1);
 }
 
 #[tokio::test]
@@ -385,7 +472,7 @@ async fn member_add_to_oid_group() {
 #[tokio::test]
 #[ignore = "needs postgres, see docs/testing.md"]
 async fn member_pair_oid() {
-    let app = TestApp::with_db().await;
+    let mut app = TestApp::with_db().await;
     let id = app.insert_member("m", None).await;
     let sub = Uuid::new_v4();
 
@@ -395,6 +482,10 @@ async fn member_pair_oid() {
         .await;
     assert_eq!(status, StatusCode::OK, "{body}");
     assert_eq!(body["sub"], json!(sub));
+    assert_eq!(
+        app.queued(),
+        [format!("JoinMemberGroups id: {id} sub: {sub}")]
+    );
 }
 
 // workplaces
@@ -564,7 +655,7 @@ async fn note_create_update_delete_clear() {
 #[tokio::test]
 #[ignore = "needs postgres, see docs/testing.md"]
 async fn session_pair_by_email() {
-    let app = TestApp::with_db().await;
+    let mut app = TestApp::with_db().await;
     let user = Uuid::new_v4();
     // The token's email is `<sub>@example.com`
     let member = app.insert_member(&user.to_string(), None).await;
@@ -580,6 +671,10 @@ async fn session_pair_by_email() {
         .await;
     assert_eq!(status, StatusCode::OK, "{body}");
     assert_eq!(body["member_id"], json!(member));
+    assert_eq!(
+        app.queued(),
+        [format!("JoinMemberGroups id: {member} sub: {user}")]
+    );
 }
 
 // registration

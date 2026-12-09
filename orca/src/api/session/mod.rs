@@ -8,6 +8,7 @@ use super::{ApiError, Response};
 use crate::api::AppState;
 use crate::data::{Id, Member};
 use crate::db::DbPool;
+use crate::processing::{Command, QueueSender};
 use crate::server::oid::{JwtClaims, JwtToken, Provider};
 
 #[cfg_attr(test, derive(serde::Deserialize))]
@@ -37,6 +38,7 @@ async fn current(
 async fn pair_by_email(
     State(db_pool): State<DbPool>,
     State(oid_provider): State<Arc<Provider>>,
+    State(queue): State<QueueSender>,
     token: JwtToken,
 ) -> Response<Json<SessionInfo>> {
     // TODO: should we require some role for this action?
@@ -48,6 +50,10 @@ async fn pair_by_email(
 
     if member_id.is_none() {
         let member_id = set_pairing_by_email(&db_pool, &token_data.claims).await?;
+
+        queue
+            .send(Command::JoinMemberGroups(member_id, token_data.claims.sub))
+            .await?;
 
         let session_info = SessionInfo {
             token_claims: token_data.claims,

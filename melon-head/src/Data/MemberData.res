@@ -64,6 +64,75 @@ type detail = {
   sub: option<Uuid.t>,
 }
 
+/* Personal data as the edit form holds it: text as typed, a blank field clears
+ the value. The note is not part of it, it has its own endpoint. */
+type edit = {
+  firstName: string,
+  lastName: string,
+  dateOfBirth: option<Date.t>,
+  email: string,
+  phoneNumber: string,
+  address: string,
+  city: string,
+  postalCode: string,
+  language: string,
+}
+
+let editOf = (d: detail): edit => {
+  firstName: d.firstName->Option.getOr(""),
+  lastName: d.lastName->Option.getOr(""),
+  dateOfBirth: d.dateOfBirth,
+  email: d.email->Option.mapOr("", Email.toString),
+  phoneNumber: d.phoneNumber->Option.mapOr("", PhoneNumber.toString),
+  address: d.address->Option.getOr(""),
+  city: d.city->Option.getOr(""),
+  postalCode: d.postalCode->Option.getOr(""),
+  language: d.language->Option.getOr(""),
+}
+
+/* One row of the change log: the personal data as it was before a change. The
+ values after it are in the next newer row, or the member record itself. */
+type historyEntry = {
+  before: edit,
+  changedAt: Date.t,
+  changedBy: option<Uuid.t>,
+  changeSource: option<string>,
+  changedByName: option<string>,
+}
+
+let historyFields: array<(string, edit => string)> = [
+  ("First Name", e => e.firstName),
+  ("Last Name", e => e.lastName),
+  ("Date of Birth", e => e.dateOfBirth->Option.mapOr("", Data.Day.toString)),
+  ("Email", e => e.email),
+  ("Phone Number", e => e.phoneNumber),
+  ("Address", e => e.address),
+  ("City", e => e.city),
+  ("Postal Code", e => e.postalCode),
+  ("Language", e => e.language),
+]
+
+/* Pairs each entry (newest first) with its changed fields as (label, old, new).
+ Entries with nothing to show are dropped: an empty string turned into NULL is
+ a change to the database, but both read "". */
+let historyChanges = (entries: array<historyEntry>, ~current: detail) =>
+  entries
+  ->Array.mapWithIndex((entry, i) => {
+    let after = switch entries->Array.get(i - 1) {
+    | Some(newer) if i > 0 => newer.before
+    | _ => editOf(current)
+    }
+    let changes = historyFields->Array.filterMap(((label, get)) => {
+      let (old, new) = (get(entry.before), get(after))
+      old == new ? None : Some((label, old, new))
+    })
+    (entry, changes)
+  })
+  ->Array.filter(((_, changes)) => changes->Array.length > 0)
+
+// Orca stores the email trimmed and lowercased; compare the same way
+let normalizeEmail = email => email->String.trim->String.toLowerCase
+
 type occupation = {
   id: Uuid.t,
   companyName: option<string>,
@@ -137,6 +206,27 @@ module Decode = {
     sub: field.required("sub", option(Uuid.decode)),
   })
 
+  let historyEntry = object(field => {
+    let text = name => field.required(name, option(string))->Option.getOr("")
+    {
+      before: {
+        firstName: text("first_name"),
+        lastName: text("last_name"),
+        dateOfBirth: field.required("date_of_birth", option(Data.Decode.day)),
+        email: text("email"),
+        phoneNumber: text("phone_number"),
+        address: text("address"),
+        city: text("city"),
+        postalCode: text("postal_code"),
+        language: text("language"),
+      },
+      changedAt: field.required("changed_at", date),
+      changedBy: field.required("changed_by", option(Uuid.decode)),
+      changeSource: field.required("change_source", option(string)),
+      changedByName: field.required("changed_by_name", option(string)),
+    }
+  })
+
   let occupation = object(field => {
     id: field.required("id", Uuid.decode),
     companyName: field.required("company_name", option(string)),
@@ -174,6 +264,19 @@ module Encode = {
       ("city", strOption(newMember.city)),
       ("postal_code", strOption(newMember.postalCode)),
       ("language", string(newMember.language)),
+    ])
+
+  let edit = (edit: edit) =>
+    object([
+      ("first_name", strOption(edit.firstName)),
+      ("last_name", strOption(edit.lastName)),
+      ("date_of_birth", option(Data.Encode.day)(edit.dateOfBirth)),
+      ("email", string(edit.email)),
+      ("phone_number", strOption(edit.phoneNumber)),
+      ("address", strOption(edit.address)),
+      ("city", strOption(edit.city)),
+      ("postal_code", strOption(edit.postalCode)),
+      ("language", string(edit.language)),
     ])
 
   let newWorkplaceMember = (newWorkplaceMember: newWorkplaceMember) =>

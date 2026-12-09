@@ -1,0 +1,29 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\nSELECT member_number AS \"member_number: MemberNumber\"\nFROM members\nWHERE lower(email) = lower($1)\n  AND left_at IS NULL\n  AND ($2::uuid IS NULL OR id <> $2)\nLIMIT 1\n",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "member_number: MemberNumber",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "members",
+            "name": "member_number"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "5e6d017dcd3fcfeb9afd00dc68cac693cc6993226b7a28b5cc56709d0fb1debc"
+}

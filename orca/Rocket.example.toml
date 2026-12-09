@@ -86,3 +86,8 @@ cs = "http://localhost:1313/cs/schvaleno"
 [global.email_confirmation_subjects]
 default = "Verify Email Address"
 cs = "Potvrď e-mail"
+
+# Subjects of the notice sent to the old and new address when a member's email changes
+[global.email_changed_subjects]
+default = "Your ICT union email address was changed"
+cs = "Změna e-mailu u ICT odborů"

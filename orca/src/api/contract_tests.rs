@@ -18,7 +18,7 @@ use super::applications::{
     ApplicationUnverifiedSummary, ApplicationWorkplace,
 };
 use super::files::FileInfo;
-use super::members::{MemberDetail, MemberOffice, MemberSummary, Occupation};
+use super::members::{MemberDetail, MemberHistoryEntry, MemberOffice, MemberSummary, Occupation};
 use super::notes::{NoteDetail, NoteSummary};
 use super::session::SessionInfo;
 use super::stats::{ApplicationsBasicStats, MembersBasicStats, WorkplacesBasicStats};
@@ -55,6 +55,7 @@ const CHECKS: &[(&str, Check)] = &[
     ("member_detail", round_trip::<MemberDetail>),
     ("member_occupation", round_trip::<Occupation>),
     ("member_office", round_trip::<MemberOffice>),
+    ("member_history", round_trip::<MemberHistoryEntry>),
     ("application_summary", round_trip::<ApplicationSummary>),
     (
         "application_unverified_summary",

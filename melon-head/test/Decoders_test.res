@@ -14,6 +14,7 @@ let cases: array<(string, string, JSON.t => result<unit, string>)> = {
     c("member_summary", "member_number", MemberData.Decode.summary),
     c("member_detail", "member_number", MemberData.Decode.detail),
     c("member_occupation", "source", MemberData.Decode.occupation),
+    c("member_history", "changed_at", MemberData.Decode.historyEntry),
     c("member_office", "elected_on", OfficeData.Decode.office),
     c("application_summary", "registration_local", ApplicationData.Decode.summary),
     c("application_unverified_summary", "created_at", ApplicationData.Decode.unverifiedSummary),

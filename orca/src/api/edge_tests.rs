@@ -83,6 +83,46 @@ async fn application_accept_with_taken_member_number_conflicts() {
 
 #[tokio::test]
 #[ignore = "needs postgres, see docs/testing.md"]
+async fn application_accept_with_email_of_current_member_conflicts() {
+    let mut app = TestApp::with_db().await;
+    // insert_member and insert_application both use `<name>@example.com`
+    app.insert_member("a", None).await;
+    let past = app.insert_member("past", None).await;
+    sqlx::query("UPDATE members SET left_at = NOW() WHERE id = $1")
+        .bind(past)
+        .execute(app.admin())
+        .await
+        .expect("member left");
+    let taken = app.insert_application("a", None, State::Processing).await;
+    let rejoining = app
+        .insert_application("past", None, State::Processing)
+        .await;
+    let created = "SELECT count(*) FROM members WHERE registration_request_id = $1";
+
+    let (status, body) = app
+        .admin_call(
+            Method::POST,
+            &format!("/applications/{taken}/accept"),
+            Some(json!({})),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CONFLICT, "{body}");
+    assert_eq!(app.count(created, taken).await, 0, "nothing created");
+    assert_eq!(app.queued(), Vec::<String>::new(), "nothing processed");
+
+    let (status, body) = app
+        .admin_call(
+            Method::POST,
+            &format!("/applications/{rejoining}/accept"),
+            Some(json!({})),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "an ex-member may rejoin: {body}");
+    assert_eq!(app.count(created, rejoining).await, 1);
+}
+
+#[tokio::test]
+#[ignore = "needs postgres, see docs/testing.md"]
 async fn application_missing_records_are_404() {
     let app = TestApp::with_db().await;
     let missing = Uuid::new_v4();
@@ -210,6 +250,97 @@ async fn member_invalid_input_and_missing_records() {
         ],
     )
     .await;
+}
+
+#[tokio::test]
+#[ignore = "needs postgres, see docs/testing.md"]
+async fn member_update_refusals_leave_the_member_unchanged() {
+    let app = TestApp::with_db().await;
+    let id = app.insert_member("m", None).await;
+    let sub = app.set_sub(id).await;
+    app.insert_member("other", None).await;
+    let past = app.insert_member("past", None).await;
+    sqlx::query("UPDATE members SET left_at = NOW() WHERE id = $1")
+        .bind(past)
+        .execute(app.admin())
+        .await
+        .expect("member left");
+    let uri = format!("/members/{id}");
+    let update = |email: &str, more: Value| {
+        let mut body = json!({ "email": email, "language": "cs" });
+        body.as_object_mut()
+            .expect("object")
+            .extend(more.as_object().expect("object").clone());
+        Some(body)
+    };
+
+    expect_all(
+        &app,
+        StatusCode::UNPROCESSABLE_ENTITY,
+        vec![
+            (
+                Method::PATCH,
+                uri.clone(),
+                update("not-an-email", json!({})),
+            ),
+            (
+                Method::PATCH,
+                uri.clone(),
+                update("m@example.com", json!({ "language": "de" })),
+            ),
+            (
+                Method::PATCH,
+                uri.clone(),
+                update("m@example.com", json!({ "date_of_birth": "2999-01-01" })),
+            ),
+        ],
+    )
+    .await;
+    expect_all(
+        &app,
+        StatusCode::CONFLICT,
+        vec![
+            // A current member has it, whatever the case
+            (
+                Method::PATCH,
+                uri.clone(),
+                update("OTHER@example.com", json!({})),
+            ),
+            // Keycloak refuses it: the Orca change is rolled back
+            (
+                Method::PATCH,
+                uri.clone(),
+                update(FakeProvider::TAKEN_EMAIL, json!({})),
+            ),
+        ],
+    )
+    .await;
+    let missing = format!("/members/{}", Uuid::new_v4());
+    assert_eq!(
+        app.admin_status(Method::PATCH, &missing, update("x@example.com", json!({})))
+            .await,
+        StatusCode::NOT_FOUND
+    );
+
+    let (_, body) = app.admin_call(Method::GET, &uri, None).await;
+    assert_eq!(body["email"], "m@example.com");
+    let history = "SELECT count(*) FROM members_history WHERE member_id = $1";
+    assert_eq!(app.count(history, id).await, 0);
+
+    // An ex-member's email is free to use
+    let (status, body) = app
+        .admin_call(Method::PATCH, &uri, update("past@example.com", json!({})))
+        .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+
+    // The duplicate is refused before Keycloak is asked
+    assert_eq!(
+        app.oid.calls(),
+        [
+            format!("update_user_email {sub} {}", FakeProvider::TAKEN_EMAIL),
+            format!("update_user_email {sub} past@example.com"),
+        ]
+    );
 }
 
 #[tokio::test]

@@ -26,7 +26,9 @@ let make = (~onSubmit: JsxEvent.Form.t => unit, ~children): React.element => {
     ReactEvent.Form.preventDefault(event)
     onSubmit(event)
   }
-  <form onSubmit=doSubmit className={styles["form"]}> children </form>
+  // Member data lives in Orca, not in the browser: no form history suggestions.
+  // Firefox ignores this for its "save address?" prompt, see docs/member-edit.md
+  <form onSubmit=doSubmit className={styles["form"]} autoComplete="off"> children </form>
 }
 
 module Label = {

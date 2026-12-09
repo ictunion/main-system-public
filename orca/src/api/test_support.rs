@@ -381,6 +381,7 @@ fn test_config() -> Config {
         verify_redirects_to: HashMap::new(),
         notification_email: None,
         email_confirmation_subjects: HashMap::new(),
+        email_changed_subjects: HashMap::new(),
         log_level: LogLevel::Off,
         address: std::net::Ipv4Addr::LOCALHOST.into(),
         port: 0,

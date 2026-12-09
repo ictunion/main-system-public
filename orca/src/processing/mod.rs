@@ -15,7 +15,7 @@ use lettre::{
     message::Mailbox, message::MultiPart, message::SinglePart,
     transport::smtp::authentication::Credentials,
 };
-use log::{error, info};
+use log::{error, info, warn};
 use std::process::{ExitStatus, Stdio};
 use thiserror::Error;
 
@@ -29,6 +29,16 @@ use crate::data::{Id, Member, RegistrationRequest, Workplace};
 use crate::db::DbPool;
 use crate::media::{ImageData, TexEscape};
 use crate::server::oid::Provider;
+use uuid::Uuid;
+
+#[derive(Debug)]
+pub struct EmailChange {
+    pub member_id: Id<Member>,
+    pub first_name: Option<String>,
+    pub language: Option<String>,
+    pub old_email: String,
+    pub new_email: String,
+}
 
 #[derive(Debug)]
 pub enum Command {
@@ -36,7 +46,12 @@ pub enum Command {
     ResentRegistrationEmail(Id<RegistrationRequest>),
     SendEmailAsTreasurer(String, String, String, String),
     NewMemberCreated(Id<Member>),
+    /// Member got paired with an existing Keycloak account (`sub`): join the members
+    /// group and their workplace groups, as `NewMemberCreated` does for a new account
+    JoinMemberGroups(Id<Member>, Uuid),
     SendNotificationToTreasurer,
+    /// Tell the old and the new address that a member's email changed
+    MemberEmailChanged(EmailChange),
     NewWorkplaceDocument(Id<Workplace>, workplace_documents::WorkplaceDocument),
     /// Push the member's current state to `CiviCRM` (also handles a member who left)
     SyncCiviCrmMember(Id<Member>),
@@ -59,8 +74,14 @@ impl std::fmt::Display for Command {
             Self::NewMemberCreated(id) => {
                 write!(f, "NewMemberCreated id: {id}")
             }
+            Self::JoinMemberGroups(id, sub) => {
+                write!(f, "JoinMemberGroups id: {id} sub: {sub}")
+            }
             Self::SendNotificationToTreasurer => {
                 write!(f, "SendNotificationToTreasurer")
+            }
+            Self::MemberEmailChanged(change) => {
+                write!(f, "MemberEmailChanged id: {}", change.member_id)
             }
             Self::SyncCiviCrmMember(id) => write!(f, "SyncCiviCrmMember id: {id}"),
             Self::RenameCiviCrmWorkplace(id, _) => {
@@ -108,6 +129,12 @@ pub fn start(config: &Config, db_pool: DbPool, oid_provider: &Provider) -> Queue
         config.civicrm_host.as_deref(),
         config.civicrm_api_sync_key.as_deref(),
     );
+
+    if config.keycloak_members_group_id.is_none() {
+        warn!(
+            "keycloak_members_group_id is not configured (or not a UUID): members won't be added to the Keycloak members group"
+        );
+    }
 
     info!("Starting processing queue");
     tokio::spawn(async move {
@@ -193,9 +220,9 @@ async fn process(
     civicrm: Option<&CiviCrm>,
 ) -> Result<(), ProcessingError> {
     use Command::{
-        NewMemberCreated, NewRegistrationRequest, NewWorkplaceDocument, RenameCiviCrmWorkplace,
-        ResentRegistrationEmail, SendEmailAsTreasurer, SendNotificationToTreasurer,
-        SyncCiviCrmMember,
+        JoinMemberGroups, MemberEmailChanged, NewMemberCreated, NewRegistrationRequest,
+        NewWorkplaceDocument, RenameCiviCrmWorkplace, ResentRegistrationEmail,
+        SendEmailAsTreasurer, SendNotificationToTreasurer, SyncCiviCrmMember,
     };
 
     match command {
@@ -241,8 +268,14 @@ async fn process(
         NewMemberCreated(member_id) => {
             process_new_member_created(member_id, config, db_pool, oid_provider).await?;
         }
+        JoinMemberGroups(member_id, sub) => {
+            join_member_groups(member_id, sub, config, db_pool, oid_provider).await?;
+        }
         SendNotificationToTreasurer => {
             process_confirmation_email_for_treasurer(config).await?;
+        }
+        MemberEmailChanged(change) => {
+            process_email_changed(&change, config).await?;
         }
         NewWorkplaceDocument(workplace_id, document) => {
             workplace_documents::process_new_document(workplace_id, &document, config, db_pool)
@@ -291,17 +324,28 @@ async fn process_new_member_created(
 
     query::assign_member_oid_sub(db_pool, member_id, sub_uuid).await?;
 
+    join_member_groups(member_id, sub_uuid, config, db_pool, oid_provider).await
+}
+
+/// Add the member's Keycloak account to the members group and to the groups of the
+/// workplaces they were assigned to before the account was known. Keycloak's group
+/// `PUT` is idempotent, so running it for an account already in a group is harmless.
+async fn join_member_groups(
+    member_id: Id<Member>,
+    sub: Uuid,
+    config: &Config,
+    db_pool: &DbPool,
+    oid_provider: &Provider,
+) -> Result<(), ProcessingError> {
     if let Some(group_id) = config.keycloak_members_group_id {
         oid_provider
-            .connect_keycloak_user_and_group(sub_uuid, group_id)
+            .connect_keycloak_user_and_group(sub, group_id)
             .await?;
     }
 
-    // Workplace assigned before the account existed (copied from the
-    // application on accept) -- join its group now that we have a sub.
     for group_id in query::list_member_workplace_group_ids(db_pool, member_id).await? {
         oid_provider
-            .connect_keycloak_user_and_group(sub_uuid, group_id)
+            .connect_keycloak_user_and_group(sub, group_id)
             .await?;
     }
 
@@ -394,6 +438,46 @@ async fn process_confirmation_email_for_treasurer(config: &Config) -> Result<(),
         .multipart(MultiPart::related().singlepart(SinglePart::html(message_html)))?;
 
     send_email(config, message).await?;
+
+    Ok(())
+}
+
+/// Same notice to both addresses: the new one confirms the change worked, the old
+/// one lets the member notice a change they did not ask for
+async fn process_email_changed(
+    change: &EmailChange,
+    config: &Config,
+) -> Result<(), ProcessingError> {
+    info!("Send email change notice to member {}", change.member_id);
+
+    let sender_info: Mailbox = format!(
+        "{} <{}>",
+        config.email_sender_name.clone().unwrap_or_default(),
+        config.email_sender_email
+    )
+    .parse()?;
+
+    let language = change.language.as_deref().unwrap_or("default");
+    let subject = config.email_changed_subject_for_local(language);
+
+    let mut renderer = config
+        .templates
+        .renderer(&templates::EMAIL_CHANGED, language);
+    renderer
+        .bind("first_name", change.first_name.as_deref().unwrap_or(""))
+        .bind("old_email", &change.old_email)
+        .bind("new_email", &change.new_email);
+    let message_html = config.templates.render(&renderer)?;
+
+    for to in [&change.new_email, &change.old_email] {
+        let message = Message::builder()
+            .from(sender_info.clone())
+            .reply_to(sender_info.clone())
+            .to(to.parse()?)
+            .subject(subject.clone())
+            .multipart(MultiPart::related().singlepart(SinglePart::html(message_html.clone())))?;
+        send_email(config, message).await?;
+    }
 
     Ok(())
 }

@@ -227,6 +227,7 @@ fn routes() -> Vec<Route> {
             Any(&[ResolveApplications]),
         ),
         route(M::GET, "/members/{id}/files", Any(&[ListMembers])),
+        route(M::GET, "/members/{id}/history", Any(&[ListMembers])),
         route(
             M::GET,
             "/members/{id}/occupations",

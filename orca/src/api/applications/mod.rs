@@ -581,6 +581,17 @@ async fn accept(
         .to_status()
         .assert_in_proceesing()?;
 
+    // The applicant must not get the email of a current member. An ex-member
+    // rejoining with their old email is fine. Same lock and rule as the member edit.
+    if let Some(email) = query::get_application(&mut *tx, id).await?.email {
+        members::query::lock_email(&mut *tx, &email).await?;
+        if let Some(number) =
+            members::query::current_member_with_email(&mut *tx, &email, None).await?
+        {
+            return Err(members::email_taken(number));
+        }
+    }
+
     // Ensure member number for new member
     let member_number: MemberNumber = if let Some(v) = new_member.member_number {
         v

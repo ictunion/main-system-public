@@ -6,6 +6,7 @@ use axum::routing::{delete, get, patch, post, put};
 use axum::{Json, Router};
 use chrono::{DateTime, NaiveDate, Utc};
 use handlebars::Handlebars;
+use log::error;
 use serde::{Deserialize, Serialize};
 use std::sync::Arc;
 use uuid::Uuid;
@@ -21,7 +22,7 @@ use crate::api::workplaces;
 use crate::data::{Id, Member, MemberNumber, Office};
 use crate::db::DbPool;
 use crate::newsletter::Newsletter;
-use crate::processing::{Command, QueueSender};
+use crate::processing::{Command, EmailChange, QueueSender};
 use crate::server::oid::{JwtToken, Provider, Role, User};
 use crate::validation::Validated;
 
@@ -351,6 +352,25 @@ pub struct Occupation {
     created_at: DateTime<Utc>,
 }
 
+/// A member's data as it was before one change, from `members_history`.
+#[cfg_attr(test, derive(serde::Deserialize))]
+#[derive(Debug, Serialize, sqlx::FromRow)]
+pub struct MemberHistoryEntry {
+    first_name: Option<String>,
+    last_name: Option<String>,
+    date_of_birth: Option<NaiveDate>,
+    email: Option<String>,
+    phone_number: Option<String>,
+    address: Option<String>,
+    city: Option<String>,
+    postal_code: Option<String>,
+    language: Option<String>,
+    changed_at: DateTime<Utc>,
+    changed_by: Option<Uuid>,
+    change_source: Option<String>,
+    changed_by_name: Option<String>,
+}
+
 /// Known values for `occupations.source`. The column is plain `TEXT`, not a DB
 /// enum, so this doesn't constrain what can be stored -- it just documents the
 /// values our code actually writes.
@@ -394,6 +414,18 @@ async fn list_occupations(
     };
 
     Ok(Json(occupations))
+}
+
+/// Previous values of the member's personal data, newest change first.
+async fn history(
+    State(db_pool): State<DbPool>,
+    State(oid_provider): State<Arc<Provider>>,
+    token: JwtToken,
+    ApiPath(id): ApiPath<Id<Member>>,
+) -> Response<Json<Vec<MemberHistoryEntry>>> {
+    oid_provider.require_role(&token, Role::ListMembers)?;
+
+    Ok(Json(query::list_history(&db_pool, id).await?))
 }
 
 #[derive(Debug, Deserialize, Validate)]
@@ -647,22 +679,58 @@ async fn update_note(
     Ok(Json(detail))
 }
 
+/// Personal data an admin edits on the member detail page. The note is not
+/// here: it has its own endpoint, so saving this form never overwrites it.
 #[derive(Debug, Deserialize, Validate)]
 pub struct UpdateMember {
+    #[serde(default, deserialize_with = "super::non_blank_option")]
     first_name: Option<String>,
+    #[serde(default, deserialize_with = "super::non_blank_option")]
     last_name: Option<String>,
+    #[validate(custom(function = "validate_not_in_future"))]
     date_of_birth: Option<NaiveDate>,
-    #[validate(required)]
+    #[serde(deserialize_with = "super::trimmed")]
     #[validate(email)]
-    email: Option<String>,
+    email: String,
+    #[serde(default, deserialize_with = "super::non_blank_option")]
     phone_number: Option<String>,
-    note: Option<String>,
+    #[serde(default, deserialize_with = "super::non_blank_option")]
     address: Option<String>,
+    #[serde(default, deserialize_with = "super::non_blank_option")]
     city: Option<String>,
+    #[serde(default, deserialize_with = "super::non_blank_option")]
     postal_code: Option<String>,
+    #[validate(custom(function = "validate_language"))]
     language: String,
 }
 
+#[allow(
+    clippy::trivially_copy_pass_by_ref,
+    reason = "validator passes the field by reference"
+)]
+fn validate_not_in_future(date: &NaiveDate) -> Result<(), validator::ValidationError> {
+    if *date > Utc::now().date_naive() {
+        return Err(validator::ValidationError::new("in_future"));
+    }
+    Ok(())
+}
+
+fn validate_language(language: &str) -> Result<(), validator::ValidationError> {
+    match language {
+        "cs" | "en" => Ok(()),
+        _ => Err(validator::ValidationError::new("unsupported_language")),
+    }
+}
+
+/// Two current members must not share an email: it is the login and the key for
+/// pairing and `CiviCRM`. Ex-members don't count, so they can rejoin with it.
+pub(crate) fn email_taken(member_number: MemberNumber) -> ApiError {
+    ApiError::data_conflict(&format!("Email is used by current member {member_number}"))
+}
+
+/// The order keeps Orca and Keycloak in step: everything that can fail in the
+/// database (locks, the duplicate check, the update and its history trigger) runs
+/// before Keycloak is changed, so after the Keycloak call only the commit is left.
 async fn update_member(
     State(db_pool): State<DbPool>,
     State(oid_provider): State<Arc<Provider>>,
@@ -672,14 +740,80 @@ async fn update_member(
     ApiPath(id): ApiPath<Id<Member>>,
     data: Validated<UpdateMember>,
 ) -> Response<Json<MemberDetail>> {
-    oid_provider.require_role(&token, Role::ManageMembers)?;
+    let token_data = oid_provider.require_role(&token, Role::ManageMembers)?;
 
-    let result = query::update_member(&db_pool, id, data.into_inner()).await?;
+    let mut data = data.into_inner();
+    data.email = data.email.to_lowercase();
+
+    let mut tx = db_pool.begin().await?;
+
+    let current = query::lock_member(&mut *tx, id).await?;
+    // A stored email differing only in case is saved lowercased, but it is the same
+    // address: no Keycloak change and no notice, and Melon Head asks no confirmation
+    let email_changed = current.email.to_lowercase() != data.email;
+
+    if email_changed {
+        query::lock_email(&mut *tx, &data.email).await?;
+        if let Some(number) =
+            query::current_member_with_email(&mut *tx, &data.email, Some(id)).await?
+        {
+            return Err(email_taken(number));
+        }
+    }
+
+    query::set_change_context(&mut *tx, token_data.claims.sub, "admin").await?;
+    let detail = query::update_member(&mut *tx, id, &data).await?;
+
+    let keycloak_changed = match current.sub {
+        Some(sub) if email_changed => {
+            oid_provider
+                .update_user_email(sub, &data.email)
+                .await
+                .map_err(|err| match err {
+                    crate::server::oid::Error::Proxy(status) if status == StatusCode::CONFLICT => {
+                        ApiError::data_conflict("Email is used by another Keycloak account")
+                    }
+                    // Not the caller's request at fault: say it was Keycloak, details are in the log
+                    crate::server::oid::Error::Proxy(status) => ApiError::keycloak_push(&format!(
+                        "Keycloak refused the email change ({status}), nothing was changed."
+                    )),
+                    err => err.into(),
+                })?;
+            Some(sub)
+        }
+        _ => None,
+    };
+
+    if let Err(err) = tx.commit().await {
+        if let Some(sub) = keycloak_changed
+            && let Err(revert_err) = oid_provider.update_user_email(sub, &current.email).await
+        {
+            error!(
+                "Member {id}: email changed in Keycloak to {} but not in Orca, revert failed: {revert_err}",
+                data.email
+            );
+        }
+        return Err(err.into());
+    }
 
     newsletter.update_member(&db_pool, &token, id).await;
     queue.sync_civicrm_member(id).await;
 
-    Ok(Json(result))
+    if email_changed {
+        let change = EmailChange {
+            member_id: id,
+            first_name: detail.first_name.clone(),
+            language: detail.language.clone(),
+            old_email: current.email,
+            new_email: data.email,
+        };
+        // The change is saved already; a lost notice must not turn it into an error
+        if let Err(err) = queue.send(Command::MemberEmailChanged(change)).await {
+            error!("Failed to enqueue email change notice for member {id}: {err}");
+        }
+    }
+
+    Ok(Json(detail))
 }
 
 async fn remove_member(
@@ -786,6 +920,7 @@ async fn add_to_oid_group(
 async fn pair_oid(
     State(db_pool): State<DbPool>,
     State(oid_provider): State<Arc<Provider>>,
+    State(queue): State<QueueSender>,
     token: JwtToken,
     ApiPath(id): ApiPath<Id<Member>>,
     ApiJson(data): ApiJson<PairRequest>,
@@ -793,6 +928,8 @@ async fn pair_oid(
     oid_provider.require_role(&token, Role::ManageMembers)?;
 
     let detail = query::assign_member_oid_sub(&db_pool, id, data.sub).await?;
+
+    queue.send(Command::JoinMemberGroups(id, data.sub)).await?;
 
     Ok(Json(detail))
 }
@@ -810,6 +947,7 @@ pub(crate) fn router() -> Router<AppState> {
         )
         .route("/{id}/accept", patch(accept))
         .route("/{id}/files", get(list_files))
+        .route("/{id}/history", get(history))
         .route(
             "/{id}/occupations",
             get(list_occupations).post(create_occupation),

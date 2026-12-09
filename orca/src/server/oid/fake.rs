@@ -45,6 +45,9 @@ impl FakeProvider {
     /// Group Keycloak answers 404 for
     pub const MISSING_GROUP: Uuid = Uuid::from_u128(0x404);
 
+    /// Email Keycloak refuses with 409, as if another account had it
+    pub const TAKEN_EMAIL: &str = "taken-in-keycloak@example.com";
+
     /// Signed token for `sub` holding `roles` on the `orca` client
     pub fn token(sub: Uuid, roles: &[Role]) -> String {
         let roles: Vec<&str> = roles.iter().map(|role| role.to_json_val()).collect();
@@ -116,6 +119,14 @@ impl OidProvider for FakeProvider {
     async fn remove_user(&self, id: Uuid) -> Result<(), Error> {
         self.record(format!("remove_user {id}"));
         self.groups_mut().remove(&id);
+        Ok(())
+    }
+
+    async fn update_user_email(&self, id: Uuid, email: &str) -> Result<(), Error> {
+        self.record(format!("update_user_email {id} {email}"));
+        if email == Self::TAKEN_EMAIL {
+            return Err(Error::Proxy(reqwest::StatusCode::CONFLICT));
+        }
         Ok(())
     }
 

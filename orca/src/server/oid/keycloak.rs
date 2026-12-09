@@ -263,6 +263,50 @@ impl OidProvider for KeycloakProvider {
         }
     }
 
+    async fn update_user_email(&self, id: Uuid, email: &str) -> Result<(), Error> {
+        let token = self.service_token().await?;
+        let client = reqwest::Client::new();
+        let url = format!("{}/admin/realms/{}/users/{}", self.host, self.realm, id);
+
+        // PUT replaces the representation, so send back the whole user with only
+        // the email changed; a partial body could drop other attributes.
+        let response = client
+            .get(&url)
+            .header("Authorization", format!("Bearer {}", token.string))
+            .send()
+            .await?;
+        let status = response.status();
+        if !status.is_success() {
+            let body = response.text().await.unwrap_or_default();
+            error!("Keycloak refused reading user {id} ({status}): {body}");
+            return Err(Error::Proxy(status));
+        }
+        let mut user = response.json::<serde_json::Value>().await?;
+        // The username is left alone: the realm keeps it read-only ("Edit username" off),
+        // so Keycloak refuses any change to it, admin API included. Login by email works.
+        user["email"] = json!(email);
+        user["emailVerified"] = json!(true);
+
+        let response = client
+            .put(&url)
+            .json(&user)
+            .header("Authorization", format!("Bearer {}", token.string))
+            .send()
+            .await?;
+
+        let status = response.status();
+        debug!("Keycloak response status: {status}");
+
+        if status.is_success() {
+            Ok(())
+        } else {
+            // Keycloak says why in the body (e.g. which attribute it refused)
+            let body = response.text().await.unwrap_or_default();
+            error!("Keycloak refused changing the email of user {id} ({status}): {body}");
+            Err(Error::Proxy(status))
+        }
+    }
+
     async fn get_matching_users(&self, email: String) -> Result<Vec<User>, Error> {
         // query keycloak for user using email filtering
         let token = self.service_token().await?;
