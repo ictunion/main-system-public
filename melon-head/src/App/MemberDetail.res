@@ -14,6 +14,7 @@ let layout: DataGrid.t<MemberData.detail> = [
         minmax: ("250px", "690px"),
       },
       {
+        id: "language",
         label: "Language",
         view: d => View.option(d.language, React.string),
         minmax: ("200px", "200px"),
@@ -34,16 +35,19 @@ let layout: DataGrid.t<MemberData.detail> = [
     label: "Personal Information",
     cells: [
       {
+        id: "firstName",
         label: "First Name",
         view: d => View.option(d.firstName, React.string),
         minmax: ("300px", "900px"),
       },
       {
+        id: "lastName",
         label: "Last Name",
         view: d => View.option(d.lastName, React.string),
         minmax: ("225px", "665px"),
       },
       {
+        id: "dateOfBirth",
         label: "Date of Birth",
         view: d => View.option(d.dateOfBirth, a => a->Date.toLocaleDateString->React.string),
         minmax: ("250px", "250px"),
@@ -54,11 +58,13 @@ let layout: DataGrid.t<MemberData.detail> = [
     label: "Contacts",
     cells: [
       {
+        id: "email",
         label: "Email",
         view: d => View.option(d.email, email => <Link.Email email />),
         minmax: ("300px", "900px"),
       },
       {
+        id: "phoneNumber",
         label: "Phone Number",
         view: d => View.option(d.phoneNumber, phoneNumber => <Link.Tel phoneNumber />),
         minmax: ("150px", "500px"),
@@ -69,16 +75,19 @@ let layout: DataGrid.t<MemberData.detail> = [
     label: "Address",
     cells: [
       {
+        id: "address",
         label: "Address",
         view: d => View.option(d.address, React.string),
         minmax: ("450px", "900px"),
       },
       {
+        id: "city",
         label: "City",
         view: d => View.option(d.city, React.string),
         minmax: ("150px", "500px"),
       },
       {
+        id: "postalCode",
         label: "Postal Code",
         view: d => View.option(d.postalCode, React.string),
         minmax: ("150px", "150px"),
@@ -739,6 +748,8 @@ let viewOccupation = (
   <tr key={occupation.id->Uuid.toString}>
     <td> {occupation.companyName->View.option(React.string)} </td>
     <td> {occupation.position->View.option(React.string)} </td>
+    <td> {occupation.start->MemberData.viewOccupationDate->React.string} </td>
+    <td> {occupation.end->Option.mapOr("now", MemberData.viewOccupationDate)->React.string} </td>
     <td> {React.string(occupation.source)} </td>
     <td> {occupation.createdAt->Date.toLocaleDateString->React.string} </td>
     <td>
@@ -1060,6 +1071,8 @@ let make = (~api, ~bankApi, ~bankEnabled, ~id, ~modal) => {
               <tr>
                 <th> {React.string("Company")} </th>
                 <th> {React.string("Position")} </th>
+                <th> {React.string("Start")} </th>
+                <th> {React.string("End")} </th>
                 <th> {React.string("Source")} </th>
                 <th> {React.string("Created at")} </th>
                 <th />

@@ -58,7 +58,8 @@ pub async fn start(config: Config) -> Result<(), StartupError> {
     })
     .await?;
 
-    let queue = processing::start(&config, processing_db_pool, &provider);
+    let newsletter = newsletter::Newsletter::new(config.newsletter_host.as_deref());
+    let queue = processing::start(&config, processing_db_pool, &provider, newsletter.clone());
 
     // Only does anything with the Keycloak service account configured.
     // Spawned: filling the bounded queue must not hold back the listener.
@@ -70,7 +71,7 @@ pub async fn start(config: Config) -> Result<(), StartupError> {
     let app = NormalizePath::trim_trailing_slash(api::router(api::AppState {
         db: web_db_pool,
         queue,
-        newsletter: newsletter::Newsletter::new(config.newsletter_host.as_deref()),
+        newsletter,
         config: Arc::new(config),
         provider,
     }));

@@ -30,6 +30,9 @@ pub struct Config {
     pub notification_email: Option<String>,
     pub email_confirmation_subjects: HashMap<String, String>,
     pub email_changed_subjects: HashMap<String, String>,
+    pub email_change_confirmation_subjects: HashMap<String, String>,
+    /// Members panel URL; the email change confirmation link redirects there
+    pub members_panel_url: String,
     pub log_level: LogLevel,
     /// Address the HTTP server binds to
     pub address: IpAddr,
@@ -130,6 +133,16 @@ impl Config {
             .extract_inner("email_changed_subjects")
             .unwrap_or_default();
 
+        let email_change_confirmation_subjects: HashMap<String, String> = figment
+            .extract_inner("email_change_confirmation_subjects")
+            .unwrap_or_default();
+
+        let members_panel_url = extract_or(
+            &figment,
+            "members_panel_url",
+            "http://localhost:3000".to_string(),
+        );
+
         let log_level = extract_or(&figment, "log_level", LogLevel::build_default());
         let address = extract_or(&figment, "address", IpAddr::V4(Ipv4Addr::LOCALHOST));
         let port = extract_or(&figment, "port", 8000);
@@ -221,6 +234,8 @@ impl Config {
             notification_email,
             email_confirmation_subjects,
             email_changed_subjects,
+            email_change_confirmation_subjects,
+            members_panel_url,
             log_level,
             address,
             port,
@@ -270,6 +285,15 @@ impl Config {
     #[must_use]
     pub fn email_changed_subject_for_local(&self, lang: &str) -> String {
         subject_for(&self.email_changed_subjects, lang, "Email Address Changed")
+    }
+
+    #[must_use]
+    pub fn email_change_confirmation_subject_for_local(&self, lang: &str) -> String {
+        subject_for(
+            &self.email_change_confirmation_subjects,
+            lang,
+            "Confirm Email Address",
+        )
     }
 }
 

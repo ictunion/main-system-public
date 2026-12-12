@@ -1,5 +1,10 @@
 {
   "keycloak_url": "http://localhost:8180",
   "keycloak_realm": "members",
-  "keycloak_client_id": "members-panel"
+  "keycloak_client_id": "members-panel",
+  "api_url": "/api",
+  "bank_api_url": "/bank",
+  "newsletter_api_url": "/newsletter",
+  "union_bank_account": "1122334455/9999",
+  "budget_url": "https://budget.ictunion.cz"
 }

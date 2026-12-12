@@ -9,6 +9,7 @@ use std::time::Duration;
 use log::{debug, error};
 use reqwest::{Client, Method};
 use serde::Serialize;
+use uuid::Uuid;
 
 use crate::data::{Id, Member, MemberNumber, Workplace};
 use crate::db::DbPool;
@@ -27,6 +28,9 @@ pub struct NewsletterMember {
     pub(crate) lang: String,
     /// `workplaces.newsletter_id` (a Listmonk list ID) of the member's workplace
     pub(crate) workplace_newsletter_id: Option<i32>,
+    /// `members.sub`, the member's Keycloak user ID; `null` without an account.
+    /// newsletter-system stores it as sent, so a `PUT` must always carry it.
+    pub(crate) keycloak_sub: Option<Uuid>,
 }
 
 #[derive(Debug, Clone)]
@@ -200,6 +204,7 @@ mod tests {
             city: None,
             lang: "cs".to_string(),
             workplace_newsletter_id: Some(13),
+            keycloak_sub: None,
         };
 
         let body = put_body(&member).unwrap();
@@ -213,7 +218,16 @@ mod tests {
 
         assert_eq!(
             keys,
-            ["city", "email", "lang", "name", "workplace_newsletter_id"]
+            [
+                "city",
+                "email",
+                "keycloak_sub",
+                "lang",
+                "name",
+                "workplace_newsletter_id"
+            ]
         );
+        // sent as `null`, never skipped
+        assert!(body["keycloak_sub"].is_null());
     }
 }

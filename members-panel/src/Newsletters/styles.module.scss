@@ -1,0 +1,63 @@
+.root {
+    display: flex;
+    flex-direction: column;
+    gap: 24px;
+}
+
+.intro {
+    max-width: 800px;
+    line-height: 1.5em;
+}
+
+// Internal above public on narrow screens, side by side on wide ones
+.columns {
+    display: flex;
+    flex-direction: column;
+    gap: 32px;
+}
+
+// A 60-character title in the bold, letter-spaced button fits in about 640px
+.column {
+    max-width: 640px;
+}
+
+// The separator sits on top when the columns are stacked
+.column + .column {
+    border-top: 1px solid var(--border-color);
+    padding-top: 32px;
+}
+
+@media screen and (min-width: 901px) {
+    .columns {
+        flex-direction: row;
+    }
+
+    .column {
+        flex: 1;
+    }
+
+    .column + .column {
+        border-top: none;
+        padding-top: 0;
+        border-left: 1px solid var(--border-color);
+        padding-left: 32px;
+    }
+}
+
+.column h2 {
+    margin-top: 0;
+    margin-bottom: 28px;
+}
+
+.lists {
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+    padding: 0;
+    list-style: none;
+
+    p {
+        margin: 6px 0 0;
+        line-height: 1.5em;
+    }
+}

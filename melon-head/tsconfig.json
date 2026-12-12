@@ -2,7 +2,8 @@
   "compilerOptions": {
     "outDir": "./dist/",
     "types": ["node"],
-    "rootDir": "./",
+    "rootDir": "../",
+    "paths": { "oidc-client-ts": ["./node_modules/oidc-client-ts"] },
     "noImplicitAny": true,
     "module": "es6",
     "target": "es6",
@@ -12,5 +13,5 @@
     "strict": true,
     "noUncheckedIndexedAccess": true
   },
-  "include": ["src"]
+  "include": ["src", "../shared"]
 }

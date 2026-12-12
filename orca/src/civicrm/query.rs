@@ -36,14 +36,14 @@ SELECT m.member_number
         WHERE o.member_id = m.id
           AND o.deleted_at IS NULL
           AND TRIM(o.company_name) <> ''
-        ORDER BY o.created_at DESC
+        ORDER BY (o.end_on IS NULL) DESC, o.start_on DESC, o.created_at DESC
       ) AS "company_names!: Vec<String>"
     , (
         SELECT o.position
         FROM occupations o
         WHERE o.member_id = m.id
           AND o.deleted_at IS NULL
-        ORDER BY o.created_at DESC
+        ORDER BY (o.end_on IS NULL) DESC, o.start_on DESC, o.created_at DESC
         LIMIT 1
       ) AS "position?: String"
 FROM members AS m

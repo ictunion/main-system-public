@@ -1,8 +1,9 @@
 use uuid::Uuid;
 
+use super::partial_date::PartialDate;
 use super::{
     MemberDetail, MemberHistoryEntry, MemberOffice, MemberOfficePatch, MemberStatusData,
-    MemberSummary, NewMember, NewMemberOffice, Note, Occupation, UpdateMember,
+    MemberSummary, NewMember, NewMemberOffice, Note, Occupation, SelfOccupation, UpdateMember,
 };
 use crate::api::files::FileInfo;
 use crate::data::{FileType, Id, Member, MemberNumber, Office};
@@ -312,10 +313,12 @@ SELECT id
 , position
 , source
 , created_at
+, to_char(start_on, CASE start_precision WHEN 'year' THEN 'YYYY' ELSE 'YYYY-MM' END) AS "start!"
+, to_char(end_on, CASE end_precision WHEN 'year' THEN 'YYYY' ELSE 'YYYY-MM' END) AS "end"
 FROM occupations
 WHERE member_id = $1
 AND deleted_at IS NULL
-ORDER BY created_at DESC
+ORDER BY start_on DESC, created_at DESC
 "#,
         id as _
     )
@@ -359,7 +362,8 @@ ORDER BY h.changed_at DESC
     .await
 }
 
-/// Only the member's current occupation (most recent row). Served to workplace
+/// Only the member's current occupation (ongoing first, then latest start,
+/// same rule as the `CiviCRM` sync). Served to workplace
 /// executives, who may see where a member works now but not their full
 /// employment history.
 pub async fn latest_occupation<'a, E>(executor: E, id: Id<Member>) -> sqlx::Result<Vec<Occupation>>
@@ -374,10 +378,12 @@ SELECT id
 , position
 , source
 , created_at
+, to_char(start_on, CASE start_precision WHEN 'year' THEN 'YYYY' ELSE 'YYYY-MM' END) AS "start!"
+, to_char(end_on, CASE end_precision WHEN 'year' THEN 'YYYY' ELSE 'YYYY-MM' END) AS "end"
 FROM occupations
 WHERE member_id = $1
 AND deleted_at IS NULL
-ORDER BY created_at DESC
+ORDER BY (end_on IS NULL) DESC, start_on DESC, created_at DESC
 LIMIT 1
 "#,
         id as _
@@ -412,6 +418,8 @@ RETURNING id
     , position
     , source
     , created_at
+    , to_char(start_on, CASE start_precision WHEN 'year' THEN 'YYYY' ELSE 'YYYY-MM' END) AS "start!"
+    , to_char(end_on, CASE end_precision WHEN 'year' THEN 'YYYY' ELSE 'YYYY-MM' END) AS "end"
 "#,
         member_id as _,
         company_name,
@@ -446,6 +454,148 @@ RETURNING id
     .await?;
 
     Ok(())
+}
+
+// Occupations as the member sees them in the members panel: only the ones from
+// their application and the ones they added themselves, never the admins' ones
+// (source `orca`). Keep the `source IN (...)` lists below in step.
+
+pub async fn list_self_occupations(
+    pool: &DbPool,
+    member_id: Id<Member>,
+) -> sqlx::Result<Vec<SelfOccupation>> {
+    sqlx::query_as!(
+        SelfOccupation,
+        r#"
+SELECT id
+, company_name
+, position
+, source
+, to_char(start_on, CASE start_precision WHEN 'year' THEN 'YYYY' ELSE 'YYYY-MM' END) AS "start!"
+, to_char(end_on, CASE end_precision WHEN 'year' THEN 'YYYY' ELSE 'YYYY-MM' END) AS "end"
+FROM occupations
+WHERE member_id = $1
+AND deleted_at IS NULL
+AND source IN ('application', 'member-panel')
+ORDER BY start_on DESC, created_at DESC
+"#,
+        member_id as _,
+    )
+    .fetch_all(pool)
+    .await
+}
+
+/// Source of the member's visible occupation, row locked for the change.
+/// A hidden, deleted or someone else's occupation is `RowNotFound` (404).
+pub async fn lock_self_occupation_source<'a, E>(
+    executor: E,
+    member_id: Id<Member>,
+    occupation_id: Id<Occupation>,
+) -> sqlx::Result<String>
+where
+    E: sqlx::Executor<'a, Database = sqlx::Postgres>,
+{
+    sqlx::query_scalar!(
+        r#"
+SELECT source
+FROM occupations
+WHERE id = $1
+AND member_id = $2
+AND deleted_at IS NULL
+AND source IN ('application', 'member-panel')
+FOR UPDATE
+"#,
+        occupation_id as _,
+        member_id as _,
+    )
+    .fetch_one(executor)
+    .await
+}
+
+pub async fn create_self_occupation(
+    pool: &DbPool,
+    member_id: Id<Member>,
+    company_name: &str,
+    position: Option<&str>,
+    source: &str,
+    start: PartialDate,
+    end: Option<PartialDate>,
+) -> sqlx::Result<SelfOccupation> {
+    sqlx::query_as!(
+        SelfOccupation,
+        r#"
+INSERT INTO occupations
+    ( member_id
+    , company_name
+    , position
+    , source
+    , start_on
+    , start_precision
+    , end_on
+    , end_precision
+    )
+VALUES
+    ( $1, $2, $3, $4, $5, $6, $7, $8 )
+RETURNING id
+    , company_name
+    , position
+    , source
+    , to_char(start_on, CASE start_precision WHEN 'year' THEN 'YYYY' ELSE 'YYYY-MM' END) AS "start!"
+    , to_char(end_on, CASE end_precision WHEN 'year' THEN 'YYYY' ELSE 'YYYY-MM' END) AS "end"
+"#,
+        member_id as _,
+        company_name,
+        position,
+        source,
+        start.first_day(),
+        start.precision(),
+        end.map(PartialDate::first_day),
+        end.map(PartialDate::precision),
+    )
+    .fetch_one(pool)
+    .await
+}
+
+/// `company_name` `None` keeps the stored one (the application's name is fixed)
+pub async fn update_self_occupation<'a, E>(
+    executor: E,
+    occupation_id: Id<Occupation>,
+    company_name: Option<&str>,
+    position: Option<&str>,
+    start: PartialDate,
+    end: Option<PartialDate>,
+) -> sqlx::Result<SelfOccupation>
+where
+    E: sqlx::Executor<'a, Database = sqlx::Postgres>,
+{
+    sqlx::query_as!(
+        SelfOccupation,
+        r#"
+UPDATE occupations
+SET company_name = COALESCE($2, company_name)
+  , position = $3
+  , start_on = $4
+  , start_precision = $5
+  , end_on = $6
+  , end_precision = $7
+WHERE id = $1
+RETURNING id
+    , company_name
+    , position
+    , source
+    , to_char(start_on, CASE start_precision WHEN 'year' THEN 'YYYY' ELSE 'YYYY-MM' END) AS "start!"
+    , to_char(end_on, CASE end_precision WHEN 'year' THEN 'YYYY' ELSE 'YYYY-MM' END) AS "end"
+"#,
+        occupation_id as _,
+        company_name,
+        position,
+        start.first_day(),
+        start.precision(),
+        end.map(PartialDate::first_day),
+        end.map(PartialDate::precision),
+    )
+    .fetch_one(executor)
+    .await
 }
 
 /// Offices whose term hasn't ended yet. `term_ends_on` is the last day in
@@ -783,10 +933,12 @@ RETURNING members.id
     .await
 }
 
-/// Email and Keycloak account of a member, read with the row locked until the
-/// transaction ends, so concurrent edits of one member run one after another
+/// Email, name and Keycloak account of a member, read with the row locked until
+/// the transaction ends, so concurrent edits of one member run one after another
 pub struct LockedMember {
     pub email: String,
+    pub first_name: Option<String>,
+    pub last_name: Option<String>,
     pub sub: Option<Uuid>,
 }
 
@@ -796,8 +948,140 @@ where
 {
     sqlx::query_as!(
         LockedMember,
-        "SELECT email, sub FROM members WHERE id = $1 FOR UPDATE",
+        "SELECT email, first_name, last_name, sub FROM members WHERE id = $1 FOR UPDATE",
         id as _,
+    )
+    .fetch_one(executor)
+    .await
+}
+
+/// The current member (not left) paired with this Keycloak account, row locked
+/// like `lock_member`. `RowNotFound` when there is none.
+pub async fn lock_current_member_by_sub<'a, E>(
+    executor: E,
+    sub: Uuid,
+) -> sqlx::Result<(Id<Member>, String)>
+where
+    E: sqlx::Executor<'a, Database = sqlx::Postgres>,
+{
+    sqlx::query!(
+        "SELECT id, email FROM members WHERE sub = $1 AND left_at IS NULL FOR UPDATE",
+        sub,
+    )
+    .fetch_one(executor)
+    .await
+    .map(|row| (Id::from(row.id), row.email))
+}
+
+/// The current member (not left) paired with this Keycloak account.
+/// `RowNotFound` when there is none.
+pub async fn current_member_id_by_sub(pool: &DbPool, sub: Uuid) -> sqlx::Result<Id<Member>> {
+    sqlx::query_scalar!(
+        "SELECT id FROM members WHERE sub = $1 AND left_at IS NULL",
+        sub
+    )
+    .fetch_one(pool)
+    .await
+    .map(Id::from)
+}
+
+// Email change requests from the members panel. A code is valid for 24 hours
+// (also said in the confirmation email and the V39 migration).
+
+/// Store the member's pending email change, replacing any earlier one
+pub async fn set_email_change<'a, E>(
+    executor: E,
+    id: Id<Member>,
+    new_email: &str,
+    code: &str,
+) -> sqlx::Result<()>
+where
+    E: sqlx::Executor<'a, Database = sqlx::Postgres>,
+{
+    sqlx::query!(
+        r#"
+INSERT INTO member_email_changes (member_id, new_email, code)
+VALUES ($1, $2, $3)
+ON CONFLICT (member_id) DO UPDATE
+SET new_email = EXCLUDED.new_email, code = EXCLUDED.code, created_at = NOW()
+"#,
+        id as _,
+        new_email,
+        code,
+    )
+    .execute(executor)
+    .await?;
+    Ok(())
+}
+
+/// Drop the member's pending email change, if any; its link then answers `expired`
+pub async fn delete_email_change(pool: &DbPool, id: Id<Member>) -> sqlx::Result<()> {
+    sqlx::query!(
+        "DELETE FROM member_email_changes WHERE member_id = $1",
+        id as _,
+    )
+    .execute(pool)
+    .await?;
+    Ok(())
+}
+
+/// New email the member asked for and has not confirmed yet, unless expired
+pub async fn pending_email_change(pool: &DbPool, id: Id<Member>) -> sqlx::Result<Option<String>> {
+    sqlx::query_scalar!(
+        "SELECT new_email FROM member_email_changes WHERE member_id = $1 AND created_at > NOW() - INTERVAL '24 hours'",
+        id as _,
+    )
+    .fetch_optional(pool)
+    .await
+}
+
+pub struct TakenEmailChange {
+    pub sub: Option<Uuid>,
+    pub new_email: String,
+    pub fresh: bool,
+}
+
+/// Remove the pending change with this code and return it; `None` for an
+/// unknown or already used code
+pub async fn take_email_change<'a, E>(
+    executor: E,
+    code: &str,
+) -> sqlx::Result<Option<TakenEmailChange>>
+where
+    E: sqlx::Executor<'a, Database = sqlx::Postgres>,
+{
+    sqlx::query_as!(
+        TakenEmailChange,
+        r#"
+DELETE FROM member_email_changes c
+USING members m
+WHERE c.code = $1 AND m.id = c.member_id
+RETURNING m.sub, c.new_email, c.created_at > NOW() - INTERVAL '24 hours' AS "fresh!"
+"#,
+        code,
+    )
+    .fetch_optional(executor)
+    .await
+}
+
+pub struct ChangedEmailMember {
+    pub first_name: Option<String>,
+    pub language: Option<String>,
+}
+
+pub async fn update_member_email<'a, E>(
+    executor: E,
+    id: Id<Member>,
+    email: &str,
+) -> sqlx::Result<ChangedEmailMember>
+where
+    E: sqlx::Executor<'a, Database = sqlx::Postgres>,
+{
+    sqlx::query_as!(
+        ChangedEmailMember,
+        "UPDATE members SET email = $2 WHERE id = $1 RETURNING first_name, language",
+        id as _,
+        email,
     )
     .fetch_one(executor)
     .await

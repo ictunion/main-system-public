@@ -1,0 +1,26 @@
+.root {
+    display: flex;
+    flex-direction: column;
+    gap: 24px;
+}
+
+.intro {
+    max-width: 800px;
+    line-height: 1.5em;
+}
+
+.payment-info {
+    summary {
+        cursor: pointer;
+        font-weight: bold;
+    }
+
+    p {
+        margin: 6px 0;
+    }
+
+    ul {
+        padding: 0 0 0 24px;
+        list-style-type: disc;
+    }
+}

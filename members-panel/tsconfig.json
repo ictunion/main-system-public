@@ -1,13 +1,16 @@
 {
   "compilerOptions": {
-    "baseUrl": "src",
     "outDir": "./dist/",
+    "rootDir": "../",
+    "paths": { "oidc-client-ts": ["./node_modules/oidc-client-ts"] },
     "noImplicitAny": true,
-    "module": "esnext",
+    "module": "es6",
+    "target": "es6",
     "moduleResolution": "bundler",
-    "target": "es5",
-    "allowJs": false,
-    "sourceMap": true,
-    "jsx": "react"
-  }
+    "allowJs": true,
+    "resolveJsonModule": true,
+    "lib": ["ESNext", "dom"],
+    "strict": true
+  },
+  "include": ["src", "../shared"]
 }

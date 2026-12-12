@@ -14,7 +14,6 @@ use crate::api::members;
 use crate::api::workplaces::{self, WorkplaceSummary};
 use crate::data::{Id, Member, MemberNumber, RegistrationRequest, Workplace};
 use crate::db::{self, DbPool};
-use crate::newsletter::Newsletter;
 use crate::processing::{Command, QueueSender};
 use crate::server::IpAddress;
 use crate::server::oid::{JwtToken, Provider, Role};
@@ -564,7 +563,6 @@ async fn accept(
     State(db_pool): State<DbPool>,
     State(oid_provider): State<Arc<Provider>>,
     State(queue): State<QueueSender>,
-    State(newsletter): State<Newsletter>,
     token: JwtToken,
     ApiPath(id): ApiPath<Id<RegistrationRequest>>,
     ApiJson(new_member): ApiJson<NewMember>,
@@ -634,9 +632,10 @@ async fn accept(
 
     tx.commit().await?;
 
-    newsletter.create_member(&db_pool, &token, member_id).await;
-
-    queue.send(Command::NewMemberCreated(member_id)).await?;
+    // newsletter-system gets the member once the Keycloak account exists
+    queue
+        .send(Command::NewMemberCreated(member_id, Some(token)))
+        .await?;
 
     queue.send(Command::SendNotificationToTreasurer).await?;
 

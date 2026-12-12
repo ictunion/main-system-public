@@ -1,0 +1,32 @@
+.cards {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 24px;
+    align-items: flex-start;
+}
+
+// Fixed square card, text and QR code centered (fits two lines of text plus the 170px code)
+.card {
+    width: 260px;
+    max-width: 100%;
+    aspect-ratio: 1;
+
+    // The Message box inside fills the square
+    > * {
+        box-sizing: border-box;
+        height: 100%;
+        justify-content: center;
+        align-items: center;
+        text-align: center;
+    }
+}
+
+// Keeps the card's text color; underline on hover shows it is a link
+.link {
+    color: inherit;
+    text-decoration: none;
+
+    &:hover {
+        text-decoration: underline;
+    }
+}

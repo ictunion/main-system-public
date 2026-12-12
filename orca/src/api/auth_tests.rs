@@ -83,6 +83,7 @@ fn routes() -> Vec<Route> {
 
     let note = || json!({ "note": "text" });
     let member = || json!({ "email": "member@example.com", "language": "cs" });
+    let occupation = || json!({ "company_name": "ACME", "start": "2026" });
 
     vec![
         route(M::GET, "/status", Public),
@@ -316,6 +317,32 @@ fn routes() -> Vec<Route> {
         // session
         route(M::GET, "/session/current", Authenticated),
         route(M::POST, "/session/current/pair-by-email", Authenticated),
+        route(M::GET, "/session/current/member", Authenticated),
+        with_body(M::PATCH, "/session/current/member", Authenticated, member),
+        route(
+            M::DELETE,
+            "/session/current/member/email-change",
+            Authenticated,
+        ),
+        route(M::GET, "/session/current/member/occupations", Authenticated),
+        with_body(
+            M::POST,
+            "/session/current/member/occupations",
+            Authenticated,
+            occupation,
+        ),
+        with_body(
+            M::PATCH,
+            "/session/current/member/occupations/{occupation_id}",
+            Authenticated,
+            occupation,
+        ),
+        route(
+            M::DELETE,
+            "/session/current/member/occupations/{occupation_id}",
+            Authenticated,
+        ),
+        route(M::GET, "/session/email-change/{code}/confirm", Public),
         // stats
         route(M::GET, "/stats/applications/basic", Authenticated),
         route(

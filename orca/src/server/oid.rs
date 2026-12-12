@@ -34,7 +34,17 @@ pub struct User {
 
 #[cfg(test)]
 mod user_tests {
-    use super::User;
+    use super::{JwtClaims, User};
+
+    #[test]
+    fn token_without_resource_access_has_no_roles() {
+        // members-panel tokens: the client has no `roles` scope
+        let claims: JwtClaims = serde_json::from_str(
+            r#"{"sub": "00000000-0000-4000-8000-000000000002", "email": "jana@example.com"}"#,
+        )
+        .unwrap();
+        assert!(claims.resource_access.is_empty());
+    }
 
     #[test]
     fn reads_keycloak_names_and_sends_snake_case() {
@@ -160,6 +170,12 @@ trait OidProvider {
     async fn create_user(&self, user: &NewUser) -> Result<Uuid, Error>;
     async fn remove_user(&self, id: Uuid) -> Result<(), Error>;
     async fn update_user_email(&self, id: Uuid, email: &str) -> Result<(), Error>;
+    async fn update_user_name(
+        &self,
+        id: Uuid,
+        first_name: Option<&str>,
+        last_name: Option<&str>,
+    ) -> Result<(), Error>;
     async fn get_matching_users(&self, email: String) -> Result<Vec<User>, Error>;
     async fn connect_keycloak_user_and_group(
         &self,
@@ -299,6 +315,21 @@ impl Provider {
         }
     }
 
+    /// Sets the user's first and last name; `None` clears it
+    pub async fn update_user_name(
+        &self,
+        id: Uuid,
+        first_name: Option<&str>,
+        last_name: Option<&str>,
+    ) -> Result<(), Error> {
+        match &self.0 {
+            ProviderState::Keycloak(k) => k.update_user_name(id, first_name, last_name).await,
+            #[cfg(test)]
+            ProviderState::Fake(f) => f.update_user_name(id, first_name, last_name).await,
+            ProviderState::Disconnected => Err(Error::Disabled),
+        }
+    }
+
     pub async fn connect_keycloak_user_and_group(
         &self,
         keycloak_user_id: Uuid,
@@ -400,6 +431,8 @@ struct Roles {
 #[derive(Debug, Deserialize, Serialize)]
 pub struct JwtClaims {
     pub sub: Uuid,
+    // Absent from tokens of clients without the `roles` scope (members-panel)
+    #[serde(default)]
     resource_access: HashMap<String, Roles>,
     pub email: String,
     pub name: Option<String>,

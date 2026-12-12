@@ -8,8 +8,17 @@ use uuid::Uuid;
 
 type EncodeResult = Result<IsNull, Box<dyn Error + Sync + Send>>;
 
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug)]
 pub struct Id<T>(Uuid, PhantomData<T>);
+
+// By hand: derive would require `T: Copy`, but `T` is only a marker
+impl<T> Clone for Id<T> {
+    fn clone(&self) -> Self {
+        *self
+    }
+}
+
+impl<T> Copy for Id<T> {}
 
 impl<T> From<Uuid> for Id<T> {
     fn from(value: Uuid) -> Self {

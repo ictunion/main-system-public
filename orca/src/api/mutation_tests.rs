@@ -98,6 +98,19 @@ async fn application_accept() {
             format!("SyncCiviCrmMember id: {member}"),
         ]
     );
+    let (this_month, precision): (bool, String) = sqlx::query_as(
+        "SELECT start_on = date_trunc('month', now())::date, start_precision
+         FROM occupations WHERE member_id = $1",
+    )
+    .bind(member)
+    .fetch_one(app.admin())
+    .await
+    .expect("occupation from the application");
+    assert_eq!(
+        (this_month, precision.as_str()),
+        (true, "month"),
+        "an accepted application's job starts this month"
+    );
 }
 
 #[tokio::test]
@@ -238,7 +251,13 @@ async fn member_update_case_only_email_is_no_email_change() {
         .await
         .expect("mixed-case email");
 
-    let update = json!({ "email": "mixed@example.com", "city": "Praha", "language": "cs" });
+    let update = json!({
+        "email": "mixed@example.com",
+        "first_name": "Member",
+        "last_name": "m",
+        "city": "Praha",
+        "language": "cs",
+    });
     let (status, body) = app
         .admin_call(Method::PATCH, &format!("/members/{id}"), Some(update))
         .await;
@@ -290,7 +309,11 @@ async fn member_update() {
     assert_eq!(body["note"], "keep me", "the edit never touches the note");
     assert_eq!(
         app.oid.calls(),
-        [format!("update_user_email {sub} changed@example.com")]
+        [
+            format!("update_user_email {sub} changed@example.com"),
+            // first_name blanked, last_name not sent: both cleared
+            format!("update_user_name {sub} None None"),
+        ]
     );
     assert_eq!(
         app.queued(),
@@ -325,7 +348,7 @@ async fn member_update() {
         .await;
     assert_eq!(status, StatusCode::OK, "{body}");
     assert_eq!(app.count(history, id).await, 1);
-    assert_eq!(app.oid.calls().len(), 1);
+    assert_eq!(app.oid.calls().len(), 2, "same names: no second name sync");
 }
 
 #[tokio::test]
@@ -677,6 +700,213 @@ async fn session_pair_by_email() {
     );
 }
 
+/// Member `name` with a Keycloak account, and a token for that account
+async fn member_with_token(app: &TestApp, name: &str) -> (Uuid, Uuid, String) {
+    let id = app.insert_member(name, None).await;
+    let sub = app.set_sub(id).await;
+    (id, sub, FakeProvider::token(sub, &[]))
+}
+
+fn self_edit(email: &str) -> Value {
+    json!({ "email": email, "first_name": "Member", "last_name": "m", "city": "Praha", "language": "cs" })
+}
+
+#[tokio::test]
+#[ignore = "needs postgres, see docs/testing.md"]
+async fn session_member_self_edit() {
+    let mut app = TestApp::with_db().await;
+    let (id, sub, token) = member_with_token(&app, "m").await;
+    let (other, _, _) = member_with_token(&app, "other").await;
+    sqlx::query("UPDATE members SET note = 'admins only' WHERE id = $1")
+        .bind(id)
+        .execute(app.admin())
+        .await
+        .expect("set note");
+    let uri = "/session/current/member";
+    let history = "SELECT count(*) FROM members_history WHERE member_id = $1";
+
+    let (status, body) = app.request(Method::GET, uri, Some(&token), None).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["id"], json!(id), "the token's member, nobody else");
+    assert_eq!(
+        body["note"],
+        Value::Null,
+        "the note is never shown to the member"
+    );
+    assert_eq!(body["pending_email"], Value::Null);
+
+    // A case-only difference is the same address: saved as stored, no email change
+    let (status, body) = app
+        .request(
+            Method::PATCH,
+            uri,
+            Some(&token),
+            Some(&json!({
+                "email": "M@Example.com",
+                "first_name": "Jana",
+                "last_name": "Nováková",
+                "city": "Praha",
+                "language": "cs",
+            })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["first_name"], "Jana");
+    assert_eq!(body["email"], "m@example.com");
+    assert_eq!(body["note"], Value::Null);
+    assert_eq!(app.queued(), [format!("SyncCiviCrmMember id: {id}")]);
+    assert_eq!(
+        app.oid.calls(),
+        [format!(
+            "update_user_name {sub} Some(\"Jana\") Some(\"Nováková\")"
+        )],
+        "the new name goes to Keycloak, the email does not"
+    );
+
+    let (changed_by, source): (Uuid, String) = sqlx::query_as(
+        "SELECT changed_by, change_source FROM members_history WHERE member_id = $1",
+    )
+    .bind(id)
+    .fetch_one(app.admin())
+    .await
+    .expect("one history row");
+    assert_eq!((changed_by, source.as_str()), (sub, "self"));
+    assert_eq!(
+        app.count(history, other).await,
+        0,
+        "other members untouched"
+    );
+    let note: Option<String> = sqlx::query_scalar("SELECT note FROM members WHERE id = $1")
+        .bind(id)
+        .fetch_one(app.admin())
+        .await
+        .expect("read note");
+    assert_eq!(note.as_deref(), Some("admins only"));
+}
+
+#[tokio::test]
+#[ignore = "needs postgres, see docs/testing.md"]
+async fn session_member_email_change_is_confirmed_by_link() {
+    let mut app = TestApp::with_db().await;
+    let (id, sub, token) = member_with_token(&app, "m").await;
+    let uri = "/session/current/member";
+
+    let (status, body) = app
+        .request(
+            Method::PATCH,
+            uri,
+            Some(&token),
+            Some(&self_edit(" New@Example.com ")),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["email"], "m@example.com", "kept until confirmed");
+    assert_eq!(body["pending_email"], "new@example.com");
+    assert_eq!(
+        app.queued(),
+        [
+            format!("SyncCiviCrmMember id: {id}"),
+            format!("MemberEmailChangeRequested id: {id}"),
+        ]
+    );
+    assert!(
+        app.oid.calls().is_empty(),
+        "Keycloak waits for the confirmation"
+    );
+
+    let code: String =
+        sqlx::query_scalar("SELECT code FROM member_email_changes WHERE member_id = $1")
+            .bind(id)
+            .fetch_one(app.admin())
+            .await
+            .expect("pending change");
+    let confirm = format!("/session/email-change/{code}/confirm");
+
+    let (status, location) = app.redirect(&confirm).await;
+    assert_eq!(status, StatusCode::SEE_OTHER);
+    assert_eq!(
+        location,
+        "http://localhost:3000/personal-info?email_change=confirmed"
+    );
+    assert_eq!(
+        app.oid.calls(),
+        [format!("update_user_email {sub} new@example.com")]
+    );
+    assert_eq!(
+        app.queued(),
+        [
+            format!("SyncCiviCrmMember id: {id}"),
+            format!("MemberEmailChanged id: {id}"),
+        ]
+    );
+
+    let (status, body) = app.request(Method::GET, uri, Some(&token), None).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["email"], "new@example.com");
+    assert_eq!(body["pending_email"], Value::Null);
+    let (old_email, source): (String, String) = sqlx::query_as(
+        "SELECT email, change_source FROM members_history WHERE member_id = $1 ORDER BY changed_at DESC LIMIT 1",
+    )
+    .bind(id)
+    .fetch_one(app.admin())
+    .await
+    .expect("history row of the email change");
+    assert_eq!(
+        (old_email.as_str(), source.as_str()),
+        ("m@example.com", "self")
+    );
+
+    // The code is used up
+    let (_, location) = app.redirect(&confirm).await;
+    assert!(location.ends_with("?email_change=expired"), "{location}");
+}
+
+#[tokio::test]
+#[ignore = "needs postgres, see docs/testing.md"]
+async fn session_member_email_change_can_be_cancelled() {
+    let mut app = TestApp::with_db().await;
+    let (id, _, token) = member_with_token(&app, "m").await;
+
+    let (status, body) = app
+        .request(
+            Method::PATCH,
+            "/session/current/member",
+            Some(&token),
+            Some(&self_edit("new@example.com")),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let code: String =
+        sqlx::query_scalar("SELECT code FROM member_email_changes WHERE member_id = $1")
+            .bind(id)
+            .fetch_one(app.admin())
+            .await
+            .expect("pending change");
+    app.queued();
+
+    let cancel = "/session/current/member/email-change";
+    let (status, body) = app
+        .request(Method::DELETE, cancel, Some(&token), None)
+        .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["email"], "m@example.com");
+    assert_eq!(body["pending_email"], Value::Null);
+    assert!(app.queued().is_empty(), "nothing to sync or mail");
+
+    // The link already sent no longer works, and Keycloak was never touched
+    let (_, location) = app
+        .redirect(&format!("/session/email-change/{code}/confirm"))
+        .await;
+    assert!(location.ends_with("?email_change=expired"), "{location}");
+    assert!(app.oid.calls().is_empty());
+
+    // Nothing pending: still fine
+    let (status, body) = app
+        .request(Method::DELETE, cancel, Some(&token), None)
+        .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+}
+
 // registration
 
 /// 1×1 PNG, see `docs/useful-examples.md`
@@ -728,4 +958,151 @@ async fn registration_join_and_confirm() {
         )
         .await;
     assert_eq!(confirmed, 1);
+}
+
+// session: job history
+
+fn names(list: &Value) -> Vec<&str> {
+    list.as_array()
+        .expect("list")
+        .iter()
+        .map(|o| o["company_name"].as_str().expect("company name"))
+        .collect()
+}
+
+#[tokio::test]
+#[ignore = "needs postgres, see docs/testing.md"]
+async fn session_member_occupations() {
+    let mut app = TestApp::with_db().await;
+    let (id, _, token) = member_with_token(&app, "m").await;
+    let application = app
+        .insert_occupation(id, "Old Corp", "application", "2020-03-01", None)
+        .await;
+    app.insert_occupation(id, "Admin Corp", "orca", "2025-01-01", None)
+        .await;
+    let deleted = app
+        .insert_occupation(id, "Gone", "member-panel", "2024-01-01", None)
+        .await;
+    sqlx::query("UPDATE occupations SET deleted_at = NOW() WHERE id = $1")
+        .bind(deleted)
+        .execute(app.admin())
+        .await
+        .expect("delete occupation");
+    let uri = "/session/current/member/occupations";
+
+    let new = json!({
+        "company_name": " New s.r.o. ",
+        "position": " Developer ",
+        "start": "2023",
+        "end": "2024-06",
+    });
+    let (status, body) = app
+        .request(Method::POST, uri, Some(&token), Some(&new))
+        .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["company_name"], "New s.r.o.");
+    assert_eq!(body["position"], "Developer");
+    assert_eq!(body["source"], "member-panel");
+    assert_eq!(
+        (&body["start"], &body["end"]),
+        (&json!("2023"), &json!("2024-06"))
+    );
+    assert_eq!(app.queued(), [format!("SyncCiviCrmMember id: {id}")]);
+    let own = body["id"].as_str().expect("occupation id").to_owned();
+
+    // Only the application's and the member's own jobs, newest start first
+    let (status, list) = app.request(Method::GET, uri, Some(&token), None).await;
+    assert_eq!(status, StatusCode::OK, "{list}");
+    assert_eq!(names(&list), ["New s.r.o.", "Old Corp"]);
+    assert_eq!(list[1]["start"], "2020-03");
+
+    // The application's job: position and dates change, the name stays
+    let dates = json!({ "position": "Tester", "start": "2019-11", "end": "2023" });
+    let (status, body) = app
+        .request(
+            Method::PATCH,
+            &format!("{uri}/{application}"),
+            Some(&token),
+            Some(&dates),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["company_name"], "Old Corp");
+    assert_eq!(body["position"], "Tester");
+    assert_eq!(
+        (&body["start"], &body["end"]),
+        (&json!("2019-11"), &json!("2023"))
+    );
+    assert_eq!(app.queued(), [format!("SyncCiviCrmMember id: {id}")]);
+
+    // Own job: name and dates; the position and end left out clear them
+    let edit = json!({ "company_name": "Renamed", "start": "2023-02" });
+    let (status, body) = app
+        .request(
+            Method::PATCH,
+            &format!("{uri}/{own}"),
+            Some(&token),
+            Some(&edit),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["company_name"], "Renamed");
+    assert_eq!(body["position"], Value::Null);
+    assert_eq!(
+        (&body["start"], &body["end"]),
+        (&json!("2023-02"), &Value::Null)
+    );
+    assert_eq!(app.queued(), [format!("SyncCiviCrmMember id: {id}")]);
+
+    let (status, body) = app
+        .request(Method::DELETE, &format!("{uri}/{own}"), Some(&token), None)
+        .await;
+    assert_eq!(status, StatusCode::ACCEPTED, "{body}");
+    assert_eq!(app.queued(), [format!("SyncCiviCrmMember id: {id}")]);
+    let (_, list) = app.request(Method::GET, uri, Some(&token), None).await;
+    assert_eq!(names(&list), ["Old Corp"]);
+}
+
+/// The current job, for workplace executives and the `CiviCRM` sync: ongoing
+/// before ended, then latest start
+#[tokio::test]
+#[ignore = "needs postgres, see docs/testing.md"]
+async fn current_occupation_is_ongoing_then_latest_start() {
+    let app = TestApp::with_db().await;
+    let id = app.insert_member("m", None).await;
+    app.insert_occupation(id, "Ongoing Newer", "member-panel", "2022-01-01", None)
+        .await;
+    app.insert_occupation(
+        id,
+        "Ended Later",
+        "member-panel",
+        "2025-01-01",
+        Some("2025-06-01"),
+    )
+    .await;
+    app.insert_occupation(id, "Ongoing", "application", "2020-01-01", None)
+        .await;
+
+    let latest = super::members::query::latest_occupation(app.admin(), id.into())
+        .await
+        .expect("latest occupation");
+    let latest = serde_json::to_value(latest).expect("serialize");
+    assert_eq!(names(&latest), ["Ongoing Newer"]);
+
+    // Admins see the whole history, by start only
+    let (status, list) = app
+        .admin_call(Method::GET, &format!("/members/{id}/occupations"), None)
+        .await;
+    assert_eq!(status, StatusCode::OK, "{list}");
+    assert_eq!(names(&list), ["Ended Later", "Ongoing Newer", "Ongoing"]);
+
+    let synced = crate::civicrm::query::member(app.admin(), id.into())
+        .await
+        .expect("sync member")
+        .expect("member exists");
+    assert_eq!(
+        synced.company_names,
+        ["Ongoing Newer", "Ongoing", "Ended Later"]
+    );
+    assert_eq!(synced.position.as_deref(), Some("Ongoing Newer"));
 }

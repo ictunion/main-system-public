@@ -28,7 +28,8 @@ use crate::config::templates;
 use crate::data::{Id, Member, RegistrationRequest, Workplace};
 use crate::db::DbPool;
 use crate::media::{ImageData, TexEscape};
-use crate::server::oid::Provider;
+use crate::newsletter::Newsletter;
+use crate::server::oid::{JwtToken, Provider};
 use uuid::Uuid;
 
 #[derive(Debug)]
@@ -40,18 +41,34 @@ pub struct EmailChange {
     pub new_email: String,
 }
 
+/// Email change a member asked for in the members panel, to be confirmed from
+/// the new address
+#[derive(Debug)]
+pub struct EmailChangeRequest {
+    pub member_id: Id<Member>,
+    pub first_name: Option<String>,
+    pub language: Option<String>,
+    pub new_email: String,
+    pub code: String,
+}
+
 #[derive(Debug)]
 pub enum Command {
     NewRegistrationRequest(Id<RegistrationRequest>, ImageData),
     ResentRegistrationEmail(Id<RegistrationRequest>),
     SendEmailAsTreasurer(String, String, String, String),
-    NewMemberCreated(Id<Member>),
+    /// Create the member's Keycloak account. With the accepting admin's token, the member
+    /// is then sent to newsletter-system, `keycloak_sub` included; without one (startup
+    /// backfill, manual account creation) newsletter-system's daily sync picks it up.
+    NewMemberCreated(Id<Member>, Option<JwtToken>),
     /// Member got paired with an existing Keycloak account (`sub`): join the members
     /// group and their workplace groups, as `NewMemberCreated` does for a new account
     JoinMemberGroups(Id<Member>, Uuid),
     SendNotificationToTreasurer,
     /// Tell the old and the new address that a member's email changed
     MemberEmailChanged(EmailChange),
+    /// Send the confirmation link of a requested email change to the new address
+    MemberEmailChangeRequested(EmailChangeRequest),
     NewWorkplaceDocument(Id<Workplace>, workplace_documents::WorkplaceDocument),
     /// Push the member's current state to `CiviCRM` (also handles a member who left)
     SyncCiviCrmMember(Id<Member>),
@@ -71,7 +88,7 @@ impl std::fmt::Display for Command {
             Self::SendEmailAsTreasurer(_, _, email, _) => {
                 write!(f, "SendEmailAsTreasurer to member with email: {email}")
             }
-            Self::NewMemberCreated(id) => {
+            Self::NewMemberCreated(id, _) => {
                 write!(f, "NewMemberCreated id: {id}")
             }
             Self::JoinMemberGroups(id, sub) => {
@@ -82,6 +99,9 @@ impl std::fmt::Display for Command {
             }
             Self::MemberEmailChanged(change) => {
                 write!(f, "MemberEmailChanged id: {}", change.member_id)
+            }
+            Self::MemberEmailChangeRequested(request) => {
+                write!(f, "MemberEmailChangeRequested id: {}", request.member_id)
             }
             Self::SyncCiviCrmMember(id) => write!(f, "SyncCiviCrmMember id: {id}"),
             Self::RenameCiviCrmWorkplace(id, _) => {
@@ -121,7 +141,12 @@ impl QueueSender {
     }
 }
 
-pub fn start(config: &Config, db_pool: DbPool, oid_provider: &Provider) -> QueueSender {
+pub fn start(
+    config: &Config,
+    db_pool: DbPool,
+    oid_provider: &Provider,
+    newsletter: Newsletter,
+) -> QueueSender {
     let (sender, mut receiver) = mpsc::channel::<Command>(config.processing_queue_size);
     let our_conf = config.clone();
     let cloned_oid_provider = oid_provider.clone();
@@ -147,6 +172,7 @@ pub fn start(config: &Config, db_pool: DbPool, oid_provider: &Provider) -> Queue
                 &db_pool,
                 &cloned_oid_provider,
                 civicrm.as_ref(),
+                &newsletter,
             )
             .await
             {
@@ -167,7 +193,7 @@ pub async fn ensure_member_subs(db_pool: &DbPool, queue: &QueueSender) {
                 members.len()
             );
             for member_id in members {
-                if let Err(e) = queue.send(Command::NewMemberCreated(member_id)).await {
+                if let Err(e) = queue.send(Command::NewMemberCreated(member_id, None)).await {
                     error!("Failed to enqueue NewMemberCreated for member {member_id}: {e}");
                 }
             }
@@ -218,11 +244,13 @@ async fn process(
     db_pool: &DbPool,
     oid_provider: &Provider,
     civicrm: Option<&CiviCrm>,
+    newsletter: &Newsletter,
 ) -> Result<(), ProcessingError> {
     use Command::{
-        JoinMemberGroups, MemberEmailChanged, NewMemberCreated, NewRegistrationRequest,
-        NewWorkplaceDocument, RenameCiviCrmWorkplace, ResentRegistrationEmail,
-        SendEmailAsTreasurer, SendNotificationToTreasurer, SyncCiviCrmMember,
+        JoinMemberGroups, MemberEmailChangeRequested, MemberEmailChanged, NewMemberCreated,
+        NewRegistrationRequest, NewWorkplaceDocument, RenameCiviCrmWorkplace,
+        ResentRegistrationEmail, SendEmailAsTreasurer, SendNotificationToTreasurer,
+        SyncCiviCrmMember,
     };
 
     match command {
@@ -265,8 +293,16 @@ async fn process(
                 .multipart(MultiPart::related().singlepart(SinglePart::html(message_html)))?;
             send_email(config, message).await?;
         }
-        NewMemberCreated(member_id) => {
-            process_new_member_created(member_id, config, db_pool, oid_provider).await?;
+        NewMemberCreated(member_id, token) => {
+            process_new_member_created(
+                member_id,
+                token.as_ref(),
+                config,
+                db_pool,
+                oid_provider,
+                newsletter,
+            )
+            .await?;
         }
         JoinMemberGroups(member_id, sub) => {
             join_member_groups(member_id, sub, config, db_pool, oid_provider).await?;
@@ -276,6 +312,9 @@ async fn process(
         }
         MemberEmailChanged(change) => {
             process_email_changed(&change, config).await?;
+        }
+        MemberEmailChangeRequested(request) => {
+            process_email_change_requested(&request, config).await?;
         }
         NewWorkplaceDocument(workplace_id, document) => {
             workplace_documents::process_new_document(workplace_id, &document, config, db_pool)
@@ -300,9 +339,11 @@ async fn process(
 
 async fn process_new_member_created(
     member_id: Id<Member>,
+    token: Option<&JwtToken>,
     config: &Config,
     db_pool: &DbPool,
     oid_provider: &Provider,
+    newsletter: &Newsletter,
 ) -> Result<(), ProcessingError> {
     let oid_user = query::get_member_for_oid(db_pool, member_id).await?;
 
@@ -323,6 +364,11 @@ async fn process_new_member_created(
     };
 
     query::assign_member_oid_sub(db_pool, member_id, sub_uuid).await?;
+
+    // Sent only now so the first payload already carries `keycloak_sub`
+    if let Some(token) = token {
+        newsletter.create_member(db_pool, token, member_id).await;
+    }
 
     join_member_groups(member_id, sub_uuid, config, db_pool, oid_provider).await
 }
@@ -478,6 +524,49 @@ async fn process_email_changed(
             .multipart(MultiPart::related().singlepart(SinglePart::html(message_html.clone())))?;
         send_email(config, message).await?;
     }
+
+    Ok(())
+}
+
+async fn process_email_change_requested(
+    request: &EmailChangeRequest,
+    config: &Config,
+) -> Result<(), ProcessingError> {
+    info!(
+        "Send email change confirmation to member {}",
+        request.member_id
+    );
+
+    let sender_info: Mailbox = format!(
+        "{} <{}>",
+        config.email_sender_name.clone().unwrap_or_default(),
+        config.email_sender_email
+    )
+    .parse()?;
+
+    let language = request.language.as_deref().unwrap_or("default");
+    let subject = config.email_change_confirmation_subject_for_local(language);
+    let confirm_link = format!(
+        "{}/session/email-change/{}/confirm",
+        config.host, request.code
+    );
+
+    let mut renderer = config
+        .templates
+        .renderer(&templates::EMAIL_CHANGE_CONFIRMATION, language);
+    renderer
+        .bind("first_name", request.first_name.as_deref().unwrap_or(""))
+        .bind("new_email", &request.new_email)
+        .bind("confirm_link", &confirm_link);
+    let message_html = config.templates.render(&renderer)?;
+
+    let message = Message::builder()
+        .from(sender_info.clone())
+        .reply_to(sender_info)
+        .to(request.new_email.parse()?)
+        .subject(subject)
+        .multipart(MultiPart::related().singlepart(SinglePart::html(message_html)))?;
+    send_email(config, message).await?;
 
     Ok(())
 }

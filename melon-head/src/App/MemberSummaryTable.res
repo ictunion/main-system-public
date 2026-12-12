@@ -1,24 +1,6 @@
 open Data
 
-let viewPaddedNumber = (n: int, ~isRepresentative: option<bool>=None, ()): React.element => {
-  let stringified = Int.toString(n)
-  let prefix = "0000000"
-  let shortenedPrefix =
-    prefix->String.slice(~start=0, ~end=Math.Int.max(0, 7 - String.length(stringified)))
-  let style: ReactDOM.Style.t = {color: "rgba(var(--rgb_color1), 0.7)"}
-
-  <span>
-    <span style> {React.string(shortenedPrefix)} </span>
-    {React.string(stringified)}
-    {switch isRepresentative {
-    | Some(true) =>
-      <span title="Workplace representative" style={{color: "#E8B322"}}>
-        {React.string(" ★")}
-      </span>
-    | _ => React.null
-    }}
-  </span>
-}
+let viewPaddedNumber = View.paddedNumber
 
 let viewNote = (r: MemberData.summary, onNoteClick: (Uuid.t, option<string>) => unit) => {
   let text = switch r.note {

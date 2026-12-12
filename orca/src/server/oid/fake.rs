@@ -130,6 +130,18 @@ impl OidProvider for FakeProvider {
         Ok(())
     }
 
+    async fn update_user_name(
+        &self,
+        id: Uuid,
+        first_name: Option<&str>,
+        last_name: Option<&str>,
+    ) -> Result<(), Error> {
+        self.record(format!(
+            "update_user_name {id} {first_name:?} {last_name:?}"
+        ));
+        Ok(())
+    }
+
     async fn get_matching_users(&self, email: String) -> Result<Vec<User>, Error> {
         self.record(format!("get_matching_users {email}"));
         Ok(Vec::new())

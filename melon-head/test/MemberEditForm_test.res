@@ -2,6 +2,7 @@ open Vitest
 
 let edit = MemberData.editOf(Fixture.decode("member_detail", MemberData.Decode.detail))
 let today = Date.fromString("2026-12-09T12:00:00")
+let texts = SharedTexts.en.editForm
 
 describe("MemberData.Encode.edit", () => {
   test("sends every edited field, never the note", t => {
@@ -19,7 +20,7 @@ describe("MemberData.Encode.edit", () => {
 
 describe("MemberEditForm.validate", () => {
   test("accepts the member as loaded", t => {
-    t->expect(MemberEditForm.validate(edit, ~today))->Expect.toBe(None)
+    t->expect(MemberEditForm.validate(edit, ~today, ~texts))->Expect.toBe(None)
   })
 
   test("refuses what Orca would refuse", t => {
@@ -31,7 +32,7 @@ describe("MemberEditForm.validate", () => {
       {...edit, dateOfBirth: Some(Date.fromString("2027-01-01"))},
     ]
     refused->Array.forEach(
-      e => t->expect(MemberEditForm.validate(e, ~today)->Option.isSome)->Expect.toBe(true),
+      e => t->expect(MemberEditForm.validate(e, ~today, ~texts)->Option.isSome)->Expect.toBe(true),
     )
   })
 })
@@ -44,8 +45,9 @@ describe("MemberData.normalizeEmail", () => {
 
 describe("MemberEditForm.editLayout", () => {
   let detail = Fixture.decode("member_detail", MemberData.Decode.detail)
-  let editable = ["Language", "First Name", "Email"]
-  let editorFor = label => editable->Array.includes(label) ? Some(_ => <input value=label />) : None
+  let editable = ["language", "firstName", "email"]
+  let editorFor = (~id, ~label) =>
+    editable->Array.includes(id) ? Some(_ => <input value=label />) : None
   let edited = MemberEditForm.editLayout(~layout=MemberDetail.layout, ~detail, ~editorFor)
   let shape = (type a, layout: DataGrid.t<a>) =>
     layout->Array.map(row => (row.label, row.cells->Array.map(c => (c.label, c.minmax))))
@@ -61,21 +63,30 @@ describe("MemberEditForm.editLayout", () => {
     let editNote = cell(edited, "Note").view(edit)->Render.markup
     t->expect(editNote)->Expect.toBe(readNote)
   })
+
+  test("editors land in the cells by id, not by label", t => {
+    let email =
+      edited
+      ->Array.flatMap(row => row.cells)
+      ->Array.find(c => c.id == Some("email"))
+      ->Option.getOrThrow
+    t->expect(email.view(edit)->Render.markup->String.includes("<input"))->Expect.toBe(true)
+  })
 })
 
 describe("MemberEditForm errors point at a field", () => {
   test("client validation names the field it refuses", t => {
-    let field = e => MemberEditForm.validate(e, ~today)->Option.map(((field, _)) => field)
-    t->expect(field({...edit, email: "nope"}))->Expect.toEqual(Some("Email"))
-    t->expect(field({...edit, language: "cz"}))->Expect.toEqual(Some("Language"))
+    let field = e => MemberEditForm.validate(e, ~today, ~texts)->Option.map(((field, _)) => field)
+    t->expect(field({...edit, email: "nope"}))->Expect.toEqual(Some("email"))
+    t->expect(field({...edit, language: "cz"}))->Expect.toEqual(Some("language"))
     t
     ->expect(field({...edit, dateOfBirth: Some(Date.fromString("2027-01-01"))}))
-    ->Expect.toEqual(Some("Date of Birth"))
+    ->Expect.toEqual(Some("dateOfBirth"))
   })
 
   test("a conflict from Orca is about the email", t => {
     let conflict = Api.ApiError({code: 409, reason: "Conflict", description: "taken"})
-    t->expect(MemberEditForm.serverErrorField(conflict))->Expect.toEqual(Some("Email"))
+    t->expect(MemberEditForm.serverErrorField(conflict))->Expect.toEqual(Some("email"))
     t->expect(MemberEditForm.serverErrorField(Api.NetworkError))->Expect.toEqual(None)
   })
 })

@@ -1,0 +1,84 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\nUPDATE occupations\nSET company_name = COALESCE($2, company_name)\n  , position = $3\n  , start_on = $4\n  , start_precision = $5\n  , end_on = $6\n  , end_precision = $7\nWHERE id = $1\nRETURNING id\n    , company_name\n    , position\n    , source\n    , to_char(start_on, CASE start_precision WHEN 'year' THEN 'YYYY' ELSE 'YYYY-MM' END) AS \"start!\"\n    , to_char(end_on, CASE end_precision WHEN 'year' THEN 'YYYY' ELSE 'YYYY-MM' END) AS \"end\"\n",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "occupations",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "company_name",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "occupations",
+            "name": "company_name"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "position",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "occupations",
+            "name": "position"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "source",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "occupations",
+            "name": "source"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "start!",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 5,
+        "name": "end",
+        "type_info": "Text",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text",
+        "Text",
+        "Date",
+        "Text",
+        "Date",
+        "Text"
+      ]
+    },
+    "nullable": [
+      false,
+      true,
+      true,
+      false,
+      null,
+      null
+    ]
+  },
+  "hash": "660bed91d434d8692dea6d1df211ab5cd38b11ffdcbe1e780006ae21d53a8287"
+}

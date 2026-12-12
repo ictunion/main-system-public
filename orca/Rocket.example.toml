@@ -77,6 +77,10 @@ bank_sync_token = ""
 # member sync (GET /sync/newsletter/members).
 newsletter_sync_token = ""
 
+# Members panel; the email change confirmation link redirects there
+# (/personal-info?email_change=confirmed|expired|taken|failed)
+members_panel_url = "http://localhost:3000"
+
 # Confirmation api redirect urls
 [global.verify_redirects_to]
 default = "http://localhost:1313/en/confirmed"
@@ -91,3 +95,9 @@ cs = "Potvrď e-mail"
 [global.email_changed_subjects]
 default = "Your ICT union email address was changed"
 cs = "Změna e-mailu u ICT odborů"
+
+# Subjects of the confirmation sent to the new address when a member changes
+# their email in the members panel
+[global.email_change_confirmation_subjects]
+default = "Confirm your new ICT union email address"
+cs = "Potvrď novou e-mailovou adresu"

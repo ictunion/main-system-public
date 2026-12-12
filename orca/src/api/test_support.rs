@@ -185,6 +185,27 @@ impl TestApp {
         )
     }
 
+    /// `GET` without a token; the status and the `Location` it redirects to
+    pub(crate) async fn redirect(&self, uri: &str) -> (StatusCode, String) {
+        let request = Request::builder()
+            .uri(uri)
+            .body(Body::empty())
+            .expect("valid test request");
+        let response = self
+            .router
+            .clone()
+            .oneshot(request)
+            .await
+            .expect("router is infallible");
+        let location = response
+            .headers()
+            .get(axum::http::header::LOCATION)
+            .and_then(|value| value.to_str().ok())
+            .unwrap_or_default()
+            .to_string();
+        (response.status(), location)
+    }
+
     /// Drops queued commands so a long test can't fill the channel
     pub(crate) fn drain_queue(&mut self) {
         while self.queue.try_recv().is_ok() {}
@@ -307,6 +328,32 @@ impl TestApp {
         id
     }
 
+    /// Occupation of `member` with `company` as company name and position;
+    /// `start`/`end` are first days of months (`"2020-05-01"`)
+    pub(crate) async fn insert_occupation(
+        &self,
+        member: Uuid,
+        company: &str,
+        source: &str,
+        start: &str,
+        end: Option<&str>,
+    ) -> Uuid {
+        sqlx::query_scalar(
+            "INSERT INTO occupations
+                (member_id, company_name, position, source, start_on, start_precision, end_on, end_precision)
+             VALUES ($1, $2, $2, $3, $4::date, 'month', $5::date, CASE WHEN $5 IS NULL THEN NULL ELSE 'month' END)
+             RETURNING id",
+        )
+        .bind(member)
+        .bind(company)
+        .bind(source)
+        .bind(start)
+        .bind(end)
+        .fetch_one(self.admin())
+        .await
+        .expect("insert occupation")
+    }
+
     /// Application in `state`, optionally assigned to `workplace`
     pub(crate) async fn insert_application(
         &self,
@@ -382,6 +429,8 @@ fn test_config() -> Config {
         notification_email: None,
         email_confirmation_subjects: HashMap::new(),
         email_changed_subjects: HashMap::new(),
+        email_change_confirmation_subjects: HashMap::new(),
+        members_panel_url: "http://localhost:3000".into(),
         log_level: LogLevel::Off,
         address: std::net::Ipv4Addr::LOCALHOST.into(),
         port: 0,

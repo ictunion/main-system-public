@@ -339,6 +339,8 @@ async fn member_update_refusals_leave_the_member_unchanged() {
         [
             format!("update_user_email {sub} {}", FakeProvider::TAKEN_EMAIL),
             format!("update_user_email {sub} past@example.com"),
+            // `update` sends no names, so the saved edit clears them
+            format!("update_user_name {sub} None None"),
         ]
     );
 }
@@ -733,4 +735,293 @@ async fn routes_are_404_when_keycloak_is_not_configured() {
     let app = TestApp::without_keycloak();
     let status = app.admin_status(Method::GET, "/members", None).await;
     assert_eq!(status, StatusCode::NOT_FOUND);
+}
+
+// session: self-service edit
+
+/// A pending email change of a new member, its code and the member's token
+async fn pending_email_change(app: &mut TestApp, name: &str, new_email: &str) -> (Uuid, String) {
+    let id = app.insert_member(name, None).await;
+    let sub = app.set_sub(id).await;
+    let token = FakeProvider::token(sub, &[]);
+    let edit = json!({ "email": new_email, "language": "cs" });
+    let (status, body) = app
+        .request(
+            Method::PATCH,
+            "/session/current/member",
+            Some(&token),
+            Some(&edit),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    app.drain_queue();
+    let code = sqlx::query_scalar("SELECT code FROM member_email_changes WHERE member_id = $1")
+        .bind(id)
+        .fetch_one(app.admin())
+        .await
+        .expect("pending change");
+    (id, code)
+}
+
+async fn email_of(app: &TestApp, id: Uuid) -> String {
+    sqlx::query_scalar("SELECT email FROM members WHERE id = $1")
+        .bind(id)
+        .fetch_one(app.admin())
+        .await
+        .expect("read email")
+}
+
+#[tokio::test]
+#[ignore = "needs postgres, see docs/testing.md"]
+async fn session_member_only_for_current_members() {
+    let app = TestApp::with_db().await;
+    let uri = "/session/current/member";
+    let edit = json!({ "email": "x@example.com", "language": "cs" });
+
+    // No member paired with the account
+    let stranger = FakeProvider::token(Uuid::new_v4(), &[]);
+    // A member who left
+    let left = app.insert_member("left", None).await;
+    let left_sub = app.set_sub(left).await;
+    sqlx::query("UPDATE members SET left_at = NOW() WHERE id = $1")
+        .bind(left)
+        .execute(app.admin())
+        .await
+        .expect("member left");
+    let left_token = FakeProvider::token(left_sub, &[]);
+
+    for token in [&stranger, &left_token] {
+        let (status, body) = app.request(Method::GET, uri, Some(token), None).await;
+        assert_eq!(status, StatusCode::NOT_FOUND, "{body}");
+        let (status, body) = app
+            .request(Method::PATCH, uri, Some(token), Some(&edit))
+            .await;
+        assert_eq!(status, StatusCode::NOT_FOUND, "{body}");
+        let (status, body) = app
+            .request(
+                Method::GET,
+                "/session/current/member/occupations",
+                Some(token),
+                None,
+            )
+            .await;
+        assert_eq!(status, StatusCode::NOT_FOUND, "{body}");
+    }
+    assert_eq!(email_of(&app, left).await, "left@example.com");
+}
+
+#[tokio::test]
+#[ignore = "needs postgres, see docs/testing.md"]
+async fn session_member_email_change_refusals() {
+    let mut app = TestApp::with_db().await;
+    let other = app.insert_member("other", None).await;
+
+    // Email of another current member: refused when asked
+    let id = app.insert_member("m", None).await;
+    let sub = app.set_sub(id).await;
+    let token = FakeProvider::token(sub, &[]);
+    let edit = json!({ "email": "Other@example.com", "language": "cs" });
+    let (status, body) = app
+        .request(
+            Method::PATCH,
+            "/session/current/member",
+            Some(&token),
+            Some(&edit),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CONFLICT, "{body}");
+
+    // Taken between asking and confirming: nothing changes, the code is used up
+    let (id, code) = pending_email_change(&mut app, "a", "free@example.com").await;
+    sqlx::query("UPDATE members SET email = 'free@example.com' WHERE id = $1")
+        .bind(other)
+        .execute(app.admin())
+        .await
+        .expect("other member takes the address");
+    let confirm = format!("/session/email-change/{code}/confirm");
+    let (_, location) = app.redirect(&confirm).await;
+    assert!(location.ends_with("?email_change=taken"), "{location}");
+    assert_eq!(email_of(&app, id).await, "a@example.com");
+    let (_, location) = app.redirect(&confirm).await;
+    assert!(location.ends_with("?email_change=expired"), "{location}");
+
+    // Another Keycloak account has it: rolled back, the link stays usable
+    let (id, code) = pending_email_change(&mut app, "b", FakeProvider::TAKEN_EMAIL).await;
+    let confirm = format!("/session/email-change/{code}/confirm");
+    let (_, location) = app.redirect(&confirm).await;
+    assert!(location.ends_with("?email_change=taken"), "{location}");
+    assert_eq!(email_of(&app, id).await, "b@example.com");
+    let (_, location) = app.redirect(&confirm).await;
+    assert!(location.ends_with("?email_change=taken"), "{location}");
+
+    // Older than 24 hours
+    let (id, code) = pending_email_change(&mut app, "c", "late@example.com").await;
+    sqlx::query("UPDATE member_email_changes SET created_at = NOW() - INTERVAL '25 hours' WHERE member_id = $1")
+        .bind(id)
+        .execute(app.admin())
+        .await
+        .expect("age the request");
+    let (_, location) = app
+        .redirect(&format!("/session/email-change/{code}/confirm"))
+        .await;
+    assert!(location.ends_with("?email_change=expired"), "{location}");
+    assert_eq!(email_of(&app, id).await, "c@example.com");
+
+    // Unknown code
+    let (status, location) = app.redirect("/session/email-change/nope/confirm").await;
+    assert_eq!(status, StatusCode::SEE_OTHER);
+    assert!(location.ends_with("?email_change=expired"), "{location}");
+}
+
+// session: job history
+
+async fn self_call(
+    app: &TestApp,
+    token: &str,
+    method: Method,
+    path: String,
+    body: Option<Value>,
+) -> (StatusCode, Value) {
+    app.request(method, &path, Some(token), body.as_ref()).await
+}
+
+#[tokio::test]
+#[ignore = "needs postgres, see docs/testing.md"]
+async fn session_member_occupation_refusals() {
+    let app = TestApp::with_db().await;
+    let id = app.insert_member("m", None).await;
+    let token = FakeProvider::token(app.set_sub(id).await, &[]);
+    let other = app.insert_member("other", None).await;
+    let uri = "/session/current/member/occupations";
+    let application = app
+        .insert_occupation(id, "Old Corp", "application", "2020-03-01", None)
+        .await;
+    let own = app
+        .insert_occupation(id, "Own", "member-panel", "2021-01-01", None)
+        .await;
+    let admins = app
+        .insert_occupation(id, "Admin Corp", "orca", "2022-01-01", None)
+        .await;
+    let others = app
+        .insert_occupation(other, "Other's", "member-panel", "2022-01-01", None)
+        .await;
+    let deleted = app
+        .insert_occupation(id, "Gone", "member-panel", "2024-01-01", None)
+        .await;
+    sqlx::query("UPDATE occupations SET deleted_at = NOW() WHERE id = $1")
+        .bind(deleted)
+        .execute(app.admin())
+        .await
+        .expect("delete occupation");
+    let dates = json!({ "start": "2021" });
+
+    // The application's company name is fixed; the member's own job needs one
+    let rename = json!({ "company_name": "Renamed", "start": "2021" });
+    let (status, body) = self_call(
+        &app,
+        &token,
+        Method::PATCH,
+        format!("{uri}/{application}"),
+        Some(rename),
+    )
+    .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
+    let (status, body) = self_call(
+        &app,
+        &token,
+        Method::PATCH,
+        format!("{uri}/{own}"),
+        Some(dates.clone()),
+    )
+    .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
+    let (status, body) = self_call(
+        &app,
+        &token,
+        Method::DELETE,
+        format!("{uri}/{application}"),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::CONFLICT, "{body}");
+    let (_, list) = self_call(&app, &token, Method::GET, uri.to_owned(), None).await;
+    let names: Vec<&str> = list
+        .as_array()
+        .expect("list")
+        .iter()
+        .map(|o| o["company_name"].as_str().expect("company name"))
+        .collect();
+    assert_eq!(names, ["Own", "Old Corp"], "nothing changed");
+
+    // Admins' jobs, another member's, deleted ones and unknown ids are not there
+    for hidden in [admins, others, deleted, Uuid::new_v4()] {
+        let (status, body) = self_call(
+            &app,
+            &token,
+            Method::PATCH,
+            format!("{uri}/{hidden}"),
+            Some(dates.clone()),
+        )
+        .await;
+        assert_eq!(status, StatusCode::NOT_FOUND, "{body}");
+        let (status, body) = self_call(
+            &app,
+            &token,
+            Method::DELETE,
+            format!("{uri}/{hidden}"),
+            None,
+        )
+        .await;
+        assert_eq!(status, StatusCode::NOT_FOUND, "{body}");
+    }
+}
+
+#[tokio::test]
+#[ignore = "needs postgres, see docs/testing.md"]
+async fn session_member_occupation_invalid_input() {
+    let app = TestApp::with_db().await;
+    let id = app.insert_member("m", None).await;
+    let token = FakeProvider::token(app.set_sub(id).await, &[]);
+    let uri = "/session/current/member/occupations";
+    let own = app
+        .insert_occupation(id, "Own", "member-panel", "2021-01-01", None)
+        .await;
+
+    for invalid in [
+        json!({ "company_name": "X", "start": "2026-05", "end": "2026-04" }),
+        json!({ "company_name": "X", "start": "2026", "end": "2025" }),
+        json!({ "company_name": "X", "start": "2026-05-12" }),
+        json!({ "company_name": "X", "start": "05/2026" }),
+        json!({ "company_name": "X" }),
+        json!({ "company_name": "  ", "start": "2026" }),
+        json!({ "start": "2026" }),
+    ] {
+        let (status, body) = self_call(
+            &app,
+            &token,
+            Method::POST,
+            uri.to_owned(),
+            Some(invalid.clone()),
+        )
+        .await;
+        assert_eq!(
+            status,
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "{invalid}: {body}"
+        );
+    }
+    let (status, body) = self_call(
+        &app,
+        &token,
+        Method::PATCH,
+        format!("{uri}/{own}"),
+        Some(json!({ "company_name": "Own", "start": "2026", "end": "2025-12" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
+
+    // An end period overlapping the start period is fine
+    let overlap = json!({ "company_name": "X", "start": "2026-05", "end": "2026" });
+    let (status, body) = self_call(&app, &token, Method::POST, uri.to_owned(), Some(overlap)).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
 }

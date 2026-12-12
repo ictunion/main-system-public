@@ -1,3 +1,5 @@
 node_modules
 config.json
 dist/
+/lib
+src/**/*.bs.js

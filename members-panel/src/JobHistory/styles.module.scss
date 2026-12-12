@@ -1,0 +1,77 @@
+.root {
+    display: flex;
+    flex-direction: column;
+    gap: 24px;
+    max-width: 800px;
+}
+
+.intro {
+    line-height: 1.5em;
+}
+
+// Separated like the jobs
+.add {
+    display: flex;
+    justify-content: center;
+    padding: 16px 0;
+    border-bottom: 1px solid var(--border-color);
+}
+
+.jobs {
+    display: flex;
+    flex-direction: column;
+    padding: 0;
+    margin: 0;
+    list-style: none;
+}
+
+.job {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    padding: 16px 0;
+    border-bottom: 1px solid var(--border-color);
+
+    p {
+        margin: 6px 0 0;
+    }
+}
+
+// Company, position and dates on the left, the buttons beside them, or under
+// them when the screen is too narrow
+.row {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    align-items: center;
+    gap: 16px;
+
+    // A long company name breaks instead of pushing the row wider than the screen
+    > div {
+        min-width: 0;
+        overflow-wrap: anywhere;
+    }
+}
+
+// Editing: the inputs on the row's two lines, notes and errors under them
+.fields {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
+
+.line {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+
+    input {
+        max-width: 100%;
+    }
+}
+
+.period {
+    display: inline-flex;
+    gap: 8px;
+}

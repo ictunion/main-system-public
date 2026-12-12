@@ -4,6 +4,7 @@ on:
   push:
     paths:
       - members-panel/**
+      - shared/**
 
 jobs:
   nix-build:
@@ -18,4 +19,4 @@ jobs:
 
       - name: Build via nix
         working-directory: members-panel
-        run: nix-build test.nix
+        run: nix build .#members-panel

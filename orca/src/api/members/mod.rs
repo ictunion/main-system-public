@@ -2,6 +2,7 @@ use std::collections::HashMap;
 
 use axum::extract::State;
 use axum::http::StatusCode;
+use axum::response::Redirect;
 use axum::routing::{delete, get, patch, post, put};
 use axum::{Json, Router};
 use chrono::{DateTime, NaiveDate, Utc};
@@ -12,6 +13,7 @@ use std::sync::Arc;
 use uuid::Uuid;
 use validator::Validate;
 
+mod partial_date;
 pub mod query;
 
 use super::{ApiError, AppState, SuccessResponse};
@@ -21,10 +23,12 @@ use crate::api::files::FileInfo;
 use crate::api::workplaces;
 use crate::data::{Id, Member, MemberNumber, Office};
 use crate::db::DbPool;
+use crate::generate;
 use crate::newsletter::Newsletter;
-use crate::processing::{Command, EmailChange, QueueSender};
+use crate::processing::{Command, EmailChange, EmailChangeRequest, QueueSender};
 use crate::server::oid::{JwtToken, Provider, Role, User};
 use crate::validation::Validated;
+use partial_date::PartialDate;
 
 #[cfg_attr(test, derive(serde::Deserialize))]
 #[derive(Debug, Serialize, sqlx::FromRow)]
@@ -350,6 +354,9 @@ pub struct Occupation {
     position: Option<String>,
     source: String,
     created_at: DateTime<Utc>,
+    /// `"2026"` or `"2026-05"`, see `PartialDate`
+    start: String,
+    end: Option<String>,
 }
 
 /// A member's data as it was before one change, from `members_history`.
@@ -386,6 +393,8 @@ pub enum OccupationSource {
         reason = "documents a value Melon Head sends but orca never constructs"
     )]
     Orca,
+    /// Added by the member themselves in the members panel.
+    MemberPanel,
 }
 
 impl OccupationSource {
@@ -393,6 +402,7 @@ impl OccupationSource {
         match self {
             Self::Application => "application",
             Self::Orca => "orca",
+            Self::MemberPanel => "member-panel",
         }
     }
 }
@@ -476,6 +486,178 @@ async fn delete_occupation(
     oid_provider.require_role(&token, Role::ManageMembers)?;
 
     query::delete_occupation(&db_pool, id, occupation_id).await?;
+    queue.sync_civicrm_member(id).await;
+
+    Ok(SuccessResponse::Accepted)
+}
+
+/// An occupation as the member sees it in the members panel (`source`
+/// `application` or `member-panel` only). `source` tells the panel whether the
+/// company name is fixed and whether the row can be deleted.
+#[cfg_attr(test, derive(serde::Deserialize))]
+#[derive(Debug, Serialize, sqlx::FromRow)]
+pub struct SelfOccupation {
+    id: Id<Occupation>,
+    company_name: Option<String>,
+    position: Option<String>,
+    source: String,
+    /// `"2026"` or `"2026-05"`, see `PartialDate`
+    start: String,
+    end: Option<String>,
+}
+
+#[derive(Debug, Deserialize, Validate)]
+#[validate(schema(function = "validate_new_self_occupation_period"))]
+pub struct NewSelfOccupation {
+    #[serde(deserialize_with = "super::trimmed")]
+    #[validate(custom(function = "super::validate_non_empty"))]
+    company_name: String,
+    #[serde(default, deserialize_with = "super::non_blank_option")]
+    position: Option<String>,
+    start: PartialDate,
+    end: Option<PartialDate>,
+}
+
+/// Full replacement of what the member may edit. `company_name` must be left
+/// out for the application's occupation and given for their own ones. The
+/// position is editable on both; left out, it is cleared.
+#[derive(Debug, Deserialize, Validate)]
+#[validate(schema(function = "validate_self_occupation_update_period"))]
+pub struct SelfOccupationUpdate {
+    #[serde(default, deserialize_with = "super::non_blank_option")]
+    company_name: Option<String>,
+    #[serde(default, deserialize_with = "super::non_blank_option")]
+    position: Option<String>,
+    start: PartialDate,
+    end: Option<PartialDate>,
+}
+
+fn validate_period(
+    start: PartialDate,
+    end: Option<PartialDate>,
+) -> Result<(), validator::ValidationError> {
+    match end {
+        Some(end) if PartialDate::ends_before(end, start) => {
+            Err(validator::ValidationError::new("ends_before_start"))
+        }
+        _ => Ok(()),
+    }
+}
+
+fn validate_new_self_occupation_period(
+    data: &NewSelfOccupation,
+) -> Result<(), validator::ValidationError> {
+    validate_period(data.start, data.end)
+}
+
+fn validate_self_occupation_update_period(
+    data: &SelfOccupationUpdate,
+) -> Result<(), validator::ValidationError> {
+    validate_period(data.start, data.end)
+}
+
+/// `GET /session/current/member/occupations`: the caller's job history, newest
+/// start first.
+pub(crate) async fn self_list_occupations(
+    State(db_pool): State<DbPool>,
+    State(oid_provider): State<Arc<Provider>>,
+    token: JwtToken,
+) -> Response<Json<Vec<SelfOccupation>>> {
+    let token_data = oid_provider.decode_jwt(&token)?;
+    let id = query::current_member_id_by_sub(&db_pool, token_data.claims.sub).await?;
+
+    Ok(Json(query::list_self_occupations(&db_pool, id).await?))
+}
+
+/// `POST /session/current/member/occupations`: the member adds a job.
+pub(crate) async fn self_create_occupation(
+    State(db_pool): State<DbPool>,
+    State(oid_provider): State<Arc<Provider>>,
+    State(queue): State<QueueSender>,
+    token: JwtToken,
+    data: Validated<NewSelfOccupation>,
+) -> Response<Json<SelfOccupation>> {
+    let token_data = oid_provider.decode_jwt(&token)?;
+    let id = query::current_member_id_by_sub(&db_pool, token_data.claims.sub).await?;
+
+    let data = data.into_inner();
+    let occupation = query::create_self_occupation(
+        &db_pool,
+        id,
+        &data.company_name,
+        data.position.as_deref(),
+        OccupationSource::MemberPanel.as_str(),
+        data.start,
+        data.end,
+    )
+    .await?;
+
+    queue.sync_civicrm_member(id).await;
+
+    Ok(Json(occupation))
+}
+
+/// `PATCH /session/current/member/occupations/{occupation_id}`: dates of any
+/// visible occupation; the company name only of the member's own ones.
+pub(crate) async fn self_update_occupation(
+    State(db_pool): State<DbPool>,
+    State(oid_provider): State<Arc<Provider>>,
+    State(queue): State<QueueSender>,
+    token: JwtToken,
+    ApiPath(occupation_id): ApiPath<Id<Occupation>>,
+    data: Validated<SelfOccupationUpdate>,
+) -> Response<Json<SelfOccupation>> {
+    let token_data = oid_provider.decode_jwt(&token)?;
+    let id = query::current_member_id_by_sub(&db_pool, token_data.claims.sub).await?;
+    let data = data.into_inner();
+
+    let mut tx = db_pool.begin().await?;
+    let source = query::lock_self_occupation_source(&mut *tx, id, occupation_id).await?;
+    // The application's company name is fixed; the member's own job needs one
+    let is_application = source == OccupationSource::Application.as_str();
+    if is_application == data.company_name.is_some() {
+        return Err(ApiError::Status(StatusCode::UNPROCESSABLE_ENTITY));
+    }
+
+    let occupation = query::update_self_occupation(
+        &mut *tx,
+        occupation_id,
+        data.company_name.as_deref(),
+        data.position.as_deref(),
+        data.start,
+        data.end,
+    )
+    .await?;
+    tx.commit().await?;
+
+    queue.sync_civicrm_member(id).await;
+
+    Ok(Json(occupation))
+}
+
+/// `DELETE /session/current/member/occupations/{occupation_id}`: soft delete of
+/// a job the member added. The application's one stays (409).
+pub(crate) async fn self_delete_occupation(
+    State(db_pool): State<DbPool>,
+    State(oid_provider): State<Arc<Provider>>,
+    State(queue): State<QueueSender>,
+    token: JwtToken,
+    ApiPath(occupation_id): ApiPath<Id<Occupation>>,
+) -> Response<SuccessResponse> {
+    let token_data = oid_provider.decode_jwt(&token)?;
+    let id = query::current_member_id_by_sub(&db_pool, token_data.claims.sub).await?;
+
+    let mut tx = db_pool.begin().await?;
+    let source = query::lock_self_occupation_source(&mut *tx, id, occupation_id).await?;
+    if source == OccupationSource::Application.as_str() {
+        return Err(ApiError::data_conflict(
+            "The occupation from the application cannot be deleted",
+        ));
+    }
+
+    query::delete_occupation(&mut *tx, id, occupation_id).await?;
+    tx.commit().await?;
+
     queue.sync_civicrm_member(id).await;
 
     Ok(SuccessResponse::Accepted)
@@ -728,6 +910,27 @@ pub(crate) fn email_taken(member_number: MemberNumber) -> ApiError {
     ApiError::data_conflict(&format!("Email is used by current member {member_number}"))
 }
 
+/// Keycloak keeps the member's name too (the members panel greets them by it).
+/// Unlike the email it is not the login, so it is sent after the commit and a
+/// refusal is only logged: the save stands, the next name change sends it again.
+async fn sync_keycloak_name(
+    oid_provider: &Provider,
+    id: Id<Member>,
+    before: &query::LockedMember,
+    after: &MemberDetail,
+) {
+    let Some(sub) = before.sub else { return };
+    if (&before.first_name, &before.last_name) == (&after.first_name, &after.last_name) {
+        return;
+    }
+    if let Err(err) = oid_provider
+        .update_user_name(sub, after.first_name.as_deref(), after.last_name.as_deref())
+        .await
+    {
+        error!("Member {id}: name not changed in Keycloak: {err}");
+    }
+}
+
 /// The order keeps Orca and Keycloak in step: everything that can fail in the
 /// database (locks, the duplicate check, the update and its history trigger) runs
 /// before Keycloak is changed, so after the Keycloak call only the commit is left.
@@ -796,6 +999,7 @@ async fn update_member(
         return Err(err.into());
     }
 
+    sync_keycloak_name(&oid_provider, id, &current, &detail).await;
     newsletter.update_member(&db_pool, &token, id).await;
     queue.sync_civicrm_member(id).await;
 
@@ -814,6 +1018,226 @@ async fn update_member(
     }
 
     Ok(Json(detail))
+}
+
+/// The caller's own record, plus the email change waiting for confirmation
+#[cfg_attr(test, derive(serde::Deserialize))]
+#[derive(Debug, Serialize)]
+pub struct SelfMemberDetail {
+    #[serde(flatten)]
+    detail: MemberDetail,
+    pending_email: Option<String>,
+}
+
+impl SelfMemberDetail {
+    /// The note is the admins' and is never shown to the member it is about.
+    fn new(mut detail: MemberDetail, pending_email: Option<String>) -> Self {
+        detail.note = None;
+        Self {
+            detail,
+            pending_email,
+        }
+    }
+}
+
+/// `GET /session/current/member`: the caller's own record. The member comes from
+/// the token's `sub`, never from the URL; only current members have one (else 404).
+pub(crate) async fn self_detail(
+    State(db_pool): State<DbPool>,
+    State(oid_provider): State<Arc<Provider>>,
+    token: JwtToken,
+) -> Response<Json<SelfMemberDetail>> {
+    let token_data = oid_provider.decode_jwt(&token)?;
+    let id = query::current_member_id_by_sub(&db_pool, token_data.claims.sub).await?;
+
+    let detail = query::detail(&db_pool, id).await?;
+    let pending_email = query::pending_email_change(&db_pool, id).await?;
+    Ok(Json(SelfMemberDetail::new(detail, pending_email)))
+}
+
+/// `PATCH /session/current/member`: the member edits their own personal data.
+/// Same fields and validation as the admin edit, the member again comes from the
+/// token's `sub`, and the history row is marked `self`.
+///
+/// A new email is not saved: it becomes a pending change (replacing an earlier
+/// one) and the new address gets a confirmation link, see `confirm_email_change`.
+pub(crate) async fn self_update(
+    State(db_pool): State<DbPool>,
+    State(oid_provider): State<Arc<Provider>>,
+    State(queue): State<QueueSender>,
+    token: JwtToken,
+    data: Validated<UpdateMember>,
+) -> Response<Json<SelfMemberDetail>> {
+    let token_data = oid_provider.decode_jwt(&token)?;
+    let sub = token_data.claims.sub;
+    let mut data = data.into_inner();
+    let new_email = data.email.to_lowercase();
+
+    let mut tx = db_pool.begin().await?;
+    let (id, email) = query::lock_current_member_by_sub(&mut *tx, sub).await?;
+    // Names as they were, for the Keycloak name sync after the commit
+    let current = query::lock_member(&mut *tx, id).await?;
+    // Case only is the same address, as in the admin edit
+    let email_changed = email.to_lowercase() != new_email;
+
+    if email_changed {
+        // Checked again on confirmation; refusing now tells the member right away
+        query::lock_email(&mut *tx, &new_email).await?;
+        if let Some(number) =
+            query::current_member_with_email(&mut *tx, &new_email, Some(id)).await?
+        {
+            return Err(email_taken(number));
+        }
+    }
+    data.email = email;
+
+    query::set_change_context(&mut *tx, sub, "self").await?;
+    let detail = query::update_member(&mut *tx, id, &data).await?;
+
+    let request = if email_changed {
+        let code = generate::string(64);
+        query::set_email_change(&mut *tx, id, &new_email, &code).await?;
+        Some(EmailChangeRequest {
+            member_id: id,
+            first_name: detail.first_name.clone(),
+            language: detail.language.clone(),
+            new_email: new_email.clone(),
+            code,
+        })
+    } else {
+        None
+    };
+    tx.commit().await?;
+
+    sync_keycloak_name(&oid_provider, id, &current, &detail).await;
+    // No newsletter call: it forwards the caller's token and newsletter-system rejects
+    // member tokens. Its daily pull (`GET /sync/newsletter/members`) picks the change up.
+    queue.sync_civicrm_member(id).await;
+
+    if let Some(request) = request {
+        queue
+            .send(Command::MemberEmailChangeRequested(request))
+            .await?;
+    }
+
+    let pending_email = query::pending_email_change(&db_pool, id).await?;
+    Ok(Json(SelfMemberDetail::new(detail, pending_email)))
+}
+
+/// `DELETE /session/current/member/email-change`: the member cancels their pending
+/// email change. The email itself never changed (it waits for the confirmation), so
+/// dropping the request is all; the link already sent then answers `expired`.
+/// Without a pending change it changes nothing. Returns the member as `GET` does.
+pub(crate) async fn self_cancel_email_change(
+    State(db_pool): State<DbPool>,
+    State(oid_provider): State<Arc<Provider>>,
+    token: JwtToken,
+) -> Response<Json<SelfMemberDetail>> {
+    let token_data = oid_provider.decode_jwt(&token)?;
+    let id = query::current_member_id_by_sub(&db_pool, token_data.claims.sub).await?;
+
+    query::delete_email_change(&db_pool, id).await?;
+
+    let detail = query::detail(&db_pool, id).await?;
+    Ok(Json(SelfMemberDetail::new(detail, None)))
+}
+
+/// `GET /session/email-change/{code}/confirm`: the link from the confirmation
+/// email. Public, the code is the secret. Applies the change in the order of the
+/// admin edit (`update_member`), then redirects to the members panel's Personal Information page with
+/// `?email_change=confirmed|expired|taken|failed`.
+pub(crate) async fn confirm_email_change(
+    State(db_pool): State<DbPool>,
+    State(oid_provider): State<Arc<Provider>>,
+    State(queue): State<QueueSender>,
+    State(config): State<Arc<crate::config::Config>>,
+    ApiPath(code): ApiPath<String>,
+) -> Response<Redirect> {
+    let outcome = apply_email_change(&db_pool, &oid_provider, &queue, &code).await?;
+    Ok(Redirect::to(&format!(
+        "{}/personal-info?email_change={outcome}",
+        config.members_panel_url
+    )))
+}
+
+async fn apply_email_change(
+    db_pool: &DbPool,
+    oid_provider: &Provider,
+    queue: &QueueSender,
+    code: &str,
+) -> Result<&'static str, ApiError> {
+    let mut tx = db_pool.begin().await?;
+
+    // Taking the code uses it up, whatever the outcome below (unless rolled back)
+    let Some(change) = query::take_email_change(&mut *tx, code).await? else {
+        return Ok("expired");
+    };
+    let Some(sub) = change.sub.filter(|_| change.fresh) else {
+        tx.commit().await?;
+        return Ok("expired");
+    };
+    // The member may have left since asking
+    let (id, old_email) = match query::lock_current_member_by_sub(&mut *tx, sub).await {
+        Ok(member) => member,
+        Err(sqlx::Error::RowNotFound) => {
+            tx.commit().await?;
+            return Ok("expired");
+        }
+        Err(err) => return Err(err.into()),
+    };
+    if old_email.to_lowercase() == change.new_email {
+        tx.commit().await?;
+        return Ok("confirmed");
+    }
+
+    query::lock_email(&mut *tx, &change.new_email).await?;
+    if query::current_member_with_email(&mut *tx, &change.new_email, Some(id))
+        .await?
+        .is_some()
+    {
+        tx.commit().await?;
+        return Ok("taken");
+    }
+
+    query::set_change_context(&mut *tx, sub, "self").await?;
+    let member = query::update_member_email(&mut *tx, id, &change.new_email).await?;
+
+    if let Err(err) = oid_provider.update_user_email(sub, &change.new_email).await {
+        // Rolled back, so the code stays usable once the cause is fixed
+        return Ok(match err {
+            crate::server::oid::Error::Proxy(status) if status == StatusCode::CONFLICT => "taken",
+            err => {
+                error!("Member {id}: Keycloak refused the confirmed email change: {err}");
+                "failed"
+            }
+        });
+    }
+
+    if let Err(err) = tx.commit().await {
+        if let Err(revert_err) = oid_provider.update_user_email(sub, &old_email).await {
+            error!(
+                "Member {id}: email changed in Keycloak to {} but not in Orca, revert failed: {revert_err}",
+                change.new_email
+            );
+        }
+        return Err(err.into());
+    }
+
+    // No newsletter call (no admin token here); its daily pull picks the change up
+    queue.sync_civicrm_member(id).await;
+    let notice = EmailChange {
+        member_id: id,
+        first_name: member.first_name,
+        language: member.language,
+        old_email,
+        new_email: change.new_email,
+    };
+    // The change is saved already; a lost notice must not turn it into an error
+    if let Err(err) = queue.send(Command::MemberEmailChanged(notice)).await {
+        error!("Failed to enqueue email change notice for member {id}: {err}");
+    }
+
+    Ok("confirmed")
 }
 
 async fn remove_member(
@@ -890,7 +1314,7 @@ async fn create_oid_account(
         return Err(ApiError::data_conflict("Member already has an OID account"));
     }
 
-    queue.send(Command::NewMemberCreated(id)).await?;
+    queue.send(Command::NewMemberCreated(id, None)).await?;
 
     Ok(SuccessResponse::Accepted)
 }

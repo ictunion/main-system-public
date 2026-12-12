@@ -9,7 +9,8 @@ Access entry dashboard for organization members.
 First define configuration starting from example file:
 
 ```
-cp config.example.json example.json
+cp config.example.json config.json
+npm install
 ```
 
 Configuration happens in compile-time. All compilation options are inlined into artifacts during compilation.
@@ -28,8 +29,14 @@ npm run build
 
 ## Nix
 
-Trigger test nix build:
+Dev shell (`.envrc`: `use flake "..#members-panel"`):
 
 ```
-nix-build test.nix
+nix develop ..#members-panel
+```
+
+Build the package (from the repo root):
+
+```
+nix build .#members-panel
 ```

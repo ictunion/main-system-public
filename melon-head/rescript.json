@@ -2,6 +2,7 @@
   "name": "melon-head",
   "sources": [
     { "dir": "src", "subdirs": true },
+    { "dir": "../shared", "subdirs": true },
     { "dir": "test", "subdirs": true, "type": "dev" }
   ],
   "suffix": ".bs.js",

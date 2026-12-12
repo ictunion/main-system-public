@@ -64,6 +64,8 @@ module.exports = (env, argv) => {
         },
         resolve: {
             extensions: ['.js', '.bs.js', '.ts'],
+            // ../shared has no node_modules: resolve its packages from this app.
+            modules: ['node_modules', path.resolve(__dirname, 'node_modules')],
         },
         // react-datepicker 9.1.0 loads optional date-fns-tz via require(variable); we don't use time zones.
         // Pinned to that exact file and line, so any other warning (or this one after an upgrade) still shows.

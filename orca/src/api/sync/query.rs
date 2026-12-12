@@ -49,6 +49,7 @@ SELECT m.member_number
         ORDER BY w.name
         LIMIT 1
       ) AS "workplace_newsletter_id: i32"
+    , m.sub AS keycloak_sub
 FROM members AS m
 WHERE m.onboarding_finished_at IS NOT NULL
   AND m.left_at IS NULL

@@ -444,18 +444,19 @@ module MissingList = {
         "Email",
         "Phone",
       ]
-      let csvRows = rows->Array.map(m => [
-        Uuid.toString(m.id),
-        Int.toString(m.memberNumber),
-        m.firstName->Option.getOr(""),
-        m.lastName->Option.getOr(""),
-        Int.toString(missedOf(m)),
-        hasEverPaidOf(m) ? "Yes" : "No",
-        Notes.summaryOf(notesById, m.id)->Option.mapOr("", s => s.latestBody),
-        MemberSummaryTable.lastCompanyOf(m)->Option.getOr(""),
-        m.email->Option.mapOr("", Data.Email.toString),
-        m.phoneNumber->Option.mapOr("", Data.PhoneNumber.toString),
-      ])
+      let csvRows =
+        rows->Array.map(m => [
+          Uuid.toString(m.id),
+          Int.toString(m.memberNumber),
+          m.firstName->Option.getOr(""),
+          m.lastName->Option.getOr(""),
+          Int.toString(missedOf(m)),
+          hasEverPaidOf(m) ? "Yes" : "No",
+          Notes.summaryOf(notesById, m.id)->Option.mapOr("", s => s.latestBody),
+          MemberSummaryTable.lastCompanyOf(m)->Option.getOr(""),
+          m.email->Option.mapOr("", Data.Email.toString),
+          m.phoneNumber->Option.mapOr("", Data.PhoneNumber.toString),
+        ])
       let period = Int.toString(year) ++ month->Option.mapOr("", m => "-" ++ Int.toString(m))
       Download.csv(
         ~filename="missing-dues-" ++ period ++ ".csv",

@@ -136,6 +136,53 @@ impl KeycloakProvider {
         Ok(JwtToken::new(body.access_token))
     }
 
+    /// Reads the user, lets `change` edit it and writes it back. PUT replaces the
+    /// representation, so the whole user goes back with only those fields changed;
+    /// a partial body could drop other attributes. `what` names the change in the log.
+    async fn modify_user(
+        &self,
+        id: Uuid,
+        what: &str,
+        change: impl FnOnce(&mut serde_json::Value) + Send,
+    ) -> Result<(), Error> {
+        let token = self.service_token().await?;
+        let client = reqwest::Client::new();
+        let url = format!("{}/admin/realms/{}/users/{}", self.host, self.realm, id);
+
+        let response = client
+            .get(&url)
+            .header("Authorization", format!("Bearer {}", token.string))
+            .send()
+            .await?;
+        let status = response.status();
+        if !status.is_success() {
+            let body = response.text().await.unwrap_or_default();
+            error!("Keycloak refused reading user {id} ({status}): {body}");
+            return Err(Error::Proxy(status));
+        }
+        let mut user = response.json::<serde_json::Value>().await?;
+        change(&mut user);
+
+        let response = client
+            .put(&url)
+            .json(&user)
+            .header("Authorization", format!("Bearer {}", token.string))
+            .send()
+            .await?;
+
+        let status = response.status();
+        debug!("Keycloak response status: {status}");
+
+        if status.is_success() {
+            Ok(())
+        } else {
+            // Keycloak says why in the body (e.g. which attribute it refused)
+            let body = response.text().await.unwrap_or_default();
+            error!("Keycloak refused changing the {what} of user {id} ({status}): {body}");
+            Err(Error::Proxy(status))
+        }
+    }
+
     // FIXME: Might be better either as a method on a newtype wrapping `TokenData`, or extension trait
     fn has_role(&self, claims: &JwtClaims, role: &str) -> bool {
         match claims.resource_access.get(&self.client_id) {
@@ -264,47 +311,26 @@ impl OidProvider for KeycloakProvider {
     }
 
     async fn update_user_email(&self, id: Uuid, email: &str) -> Result<(), Error> {
-        let token = self.service_token().await?;
-        let client = reqwest::Client::new();
-        let url = format!("{}/admin/realms/{}/users/{}", self.host, self.realm, id);
+        self.modify_user(id, "email", |user| {
+            // The username is left alone: the realm keeps it read-only ("Edit username" off),
+            // so Keycloak refuses any change to it, admin API included. Login by email works.
+            user["email"] = json!(email);
+            user["emailVerified"] = json!(true);
+        })
+        .await
+    }
 
-        // PUT replaces the representation, so send back the whole user with only
-        // the email changed; a partial body could drop other attributes.
-        let response = client
-            .get(&url)
-            .header("Authorization", format!("Bearer {}", token.string))
-            .send()
-            .await?;
-        let status = response.status();
-        if !status.is_success() {
-            let body = response.text().await.unwrap_or_default();
-            error!("Keycloak refused reading user {id} ({status}): {body}");
-            return Err(Error::Proxy(status));
-        }
-        let mut user = response.json::<serde_json::Value>().await?;
-        // The username is left alone: the realm keeps it read-only ("Edit username" off),
-        // so Keycloak refuses any change to it, admin API included. Login by email works.
-        user["email"] = json!(email);
-        user["emailVerified"] = json!(true);
-
-        let response = client
-            .put(&url)
-            .json(&user)
-            .header("Authorization", format!("Bearer {}", token.string))
-            .send()
-            .await?;
-
-        let status = response.status();
-        debug!("Keycloak response status: {status}");
-
-        if status.is_success() {
-            Ok(())
-        } else {
-            // Keycloak says why in the body (e.g. which attribute it refused)
-            let body = response.text().await.unwrap_or_default();
-            error!("Keycloak refused changing the email of user {id} ({status}): {body}");
-            Err(Error::Proxy(status))
-        }
+    async fn update_user_name(
+        &self,
+        id: Uuid,
+        first_name: Option<&str>,
+        last_name: Option<&str>,
+    ) -> Result<(), Error> {
+        self.modify_user(id, "name", |user| {
+            user["firstName"] = json!(first_name);
+            user["lastName"] = json!(last_name);
+        })
+        .await
     }
 
     async fn get_matching_users(&self, email: String) -> Result<Vec<User>, Error> {

@@ -1,0 +1,78 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\nSELECT id\n, company_name\n, position\n, source\n, to_char(start_on, CASE start_precision WHEN 'year' THEN 'YYYY' ELSE 'YYYY-MM' END) AS \"start!\"\n, to_char(end_on, CASE end_precision WHEN 'year' THEN 'YYYY' ELSE 'YYYY-MM' END) AS \"end\"\nFROM occupations\nWHERE member_id = $1\nAND deleted_at IS NULL\nAND source IN ('application', 'member-panel')\nORDER BY start_on DESC, created_at DESC\n",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "occupations",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "company_name",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "occupations",
+            "name": "company_name"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "position",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "occupations",
+            "name": "position"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "source",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "occupations",
+            "name": "source"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "start!",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 5,
+        "name": "end",
+        "type_info": "Text",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      true,
+      true,
+      false,
+      null,
+      null
+    ]
+  },
+  "hash": "c4420feb27b28904493187b3adeafd8f825ba24a0b6360458b01f862c57e69ef"
+}

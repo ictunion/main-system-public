@@ -1,0 +1,86 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\nSELECT m.member_number\n    , m.email\n    , CONCAT_WS(' ', NULLIF(m.first_name, ''), NULLIF(m.last_name, '')) AS \"name!: String\"\n    , m.city\n    , COALESCE(m.language, 'en') AS \"lang!: String\"\n    , (\n        SELECT w.newsletter_id\n        FROM members_workplaces mw\n        JOIN workplaces w ON w.id = mw.workplace_id\n        WHERE mw.member_id = m.id\n          AND w.newsletter_id IS NOT NULL\n        ORDER BY w.name\n        LIMIT 1\n      ) AS \"workplace_newsletter_id: i32\"\n    , m.sub AS keycloak_sub\nFROM members AS m\nWHERE m.left_at IS NULL\n  AND ($1::uuid IS NULL OR m.id = $1)\n  AND ($2::uuid IS NULL OR EXISTS (\n        SELECT 1\n        FROM members_workplaces wm\n        WHERE wm.member_id = m.id\n          AND wm.workplace_id = $2\n      ))\n",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "member_number",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "members",
+            "name": "member_number"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "email",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "members",
+            "name": "email"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "name!: String",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 3,
+        "name": "city",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "members",
+            "name": "city"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "lang!: String",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 5,
+        "name": "workplace_newsletter_id: i32",
+        "type_info": "Int4",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 6,
+        "name": "keycloak_sub",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "members",
+            "name": "sub"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      null,
+      true,
+      null,
+      null,
+      true
+    ]
+  },
+  "hash": "757c23ccc9fa1e965cf5bbca646b687f4d7552dfbe7e66e9fedc722e76ae42f8"
+}

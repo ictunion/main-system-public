@@ -1,10 +1,10 @@
 use axum::extract::State;
-use axum::routing::{get, post};
+use axum::routing::{delete, get, patch, post};
 use axum::{Json, Router};
 use serde::Serialize;
 use std::sync::Arc;
 
-use super::{ApiError, Response};
+use super::{ApiError, Response, members};
 use crate::api::AppState;
 use crate::data::{Id, Member};
 use crate::db::DbPool;
@@ -87,4 +87,24 @@ pub(crate) fn router() -> Router<AppState> {
     Router::new()
         .route("/current", get(current))
         .route("/current/pair-by-email", post(pair_by_email))
+        .route(
+            "/current/member",
+            get(members::self_detail).patch(members::self_update),
+        )
+        .route(
+            "/current/member/occupations",
+            get(members::self_list_occupations).post(members::self_create_occupation),
+        )
+        .route(
+            "/current/member/occupations/{occupation_id}",
+            patch(members::self_update_occupation).delete(members::self_delete_occupation),
+        )
+        .route(
+            "/current/member/email-change",
+            delete(members::self_cancel_email_change),
+        )
+        .route(
+            "/email-change/{code}/confirm",
+            get(members::confirm_email_change),
+        )
 }

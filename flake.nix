@@ -113,12 +113,27 @@
               };
             package = pkgs.callPackage ./melon-head { inherit config; };
           };
+        members-panel-stuff =
+          let
+            buildInputs = with pkgs; [ nodejs_24 ];
+            config = builtins.fromJSON (builtins.readFile ./members-panel/config.example.json);
+          in
+          {
+            devShell =
+              with pkgs;
+              mkShell {
+                name = "ict-union-members-panel-dev";
+                inherit buildInputs;
+              };
+            package = pkgs.callPackage ./members-panel { inherit config; };
+          };
       in
       {
         devShells = {
           orca = orca-stuff.devShell;
           gray-whale = gray-whale-stuff.devShell;
           melon-head = melon-head-stuff.devShell;
+          members-panel = members-panel-stuff.devShell;
           default = pkgs.mkShell {
             packages = with pkgs; [
               refinery-cli
@@ -138,6 +153,7 @@
           orca-min = orca-stuff.package-min;
           gray-whale = gray-whale-stuff.package;
           melon-head = melon-head-stuff.package;
+          members-panel = members-panel-stuff.package;
         };
 
         checks = orca-stuff.checks;

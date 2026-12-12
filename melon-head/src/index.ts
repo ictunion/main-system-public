@@ -3,9 +3,9 @@ import { createRoot } from 'react-dom/client';
 import * as React from "react";
 import config from "../config.json";
 import { UserManager, User, WebStorageStateStore } from 'oidc-client-ts';
-import Oidc from "./Oidc";
+import Oidc from "../../shared/Lib/OidcClient";
 
-require("../static/css/main.css");
+require("../../shared/static/css/main.css");
 
 const authorityUrl = `${config.keycloak_url}/realms/${config.keycloak_realm}`;
 

@@ -28,6 +28,7 @@ SELECT m.member_number
         ORDER BY w.name
         LIMIT 1
       ) AS "workplace_newsletter_id: i32"
+    , m.sub AS keycloak_sub
 FROM members AS m
 WHERE m.left_at IS NULL
   AND ($1::uuid IS NULL OR m.id = $1)

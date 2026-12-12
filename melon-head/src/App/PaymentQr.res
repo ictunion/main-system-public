@@ -1,10 +1,6 @@
 @module external styles: {..} = "./PaymentQr/styles.module.scss"
 
-@module("qrcode")
-external toDataURL: (string, {"width": int, "margin": int}) => promise<string> = "toDataURL"
-
-// PNG data URL of the code; the same image is shown and downloaded.
-let toPng = spd => toDataURL(spd, {"width": 200, "margin": 2})
+let toPng = QrPlatba.toPng
 
 @val external alert: string => unit = "alert"
 
@@ -24,12 +20,7 @@ let filename = (~memberNumber, ~now=Date.make()) => {
   "qr-" ++ Int.toString(memberNumber) ++ "-missing-dues-" ++ date ++ ".png"
 }
 
-// Value of one SPD key, e.g. spdField(spd, "AM") == Some("1200.00").
-let spdField = (spd, key) =>
-  spd
-  ->String.split("*")
-  ->Array.find(part => part->String.startsWith(key ++ ":"))
-  ->Option.map(part => part->String.slice(~start=String.length(key) + 1))
+let spdField = QrPlatba.spdField
 
 let nothingToPay = "No missing dues to pay."
 

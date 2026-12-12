@@ -14,7 +14,7 @@ use uuid::Uuid;
 use crate::data::{Id, Member, MemberNumber};
 use crate::db::DbPool;
 
-mod query;
+pub(crate) mod query;
 
 /// Orca's side of one member, as the sync needs it.
 #[derive(Debug, sqlx::FromRow)]
@@ -29,9 +29,10 @@ pub(crate) struct SyncMember {
     /// All the member's workplaces, ordered by name; the first one is the default employer
     pub(crate) workplace_ids: Vec<Uuid>,
     pub(crate) first_workplace_name: Option<String>,
-    /// Trimmed, non-empty `company_name`s of non-deleted occupations, newest first
+    /// Trimmed, non-empty `company_name`s of non-deleted occupations, current job
+    /// first: ongoing ones (no end) before ended ones, then latest start
     pub(crate) company_names: Vec<String>,
-    /// `position` of the newest non-deleted occupation
+    /// `position` of the current job, same order as `company_names`
     pub(crate) position: Option<String>,
 }
 

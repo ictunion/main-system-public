@@ -1,4 +1,4 @@
-@module external styles: {..} = "./Page/styles.module.scss"
+let styles = PageFrame.styles
 
 @react.component
 let make = (
@@ -8,7 +8,7 @@ let make = (
 ) => {
   let session = React.useContext(SessionContext.context)
 
-  <main className={styles["root"]}>
+  <PageFrame>
     {switch mainResource {
     | Some(Failure(ApiError({code, description, reason}))) =>
       if code == 404 {
@@ -27,20 +27,14 @@ let make = (
         } else {
           <ErrorPage.Forbidden roles={requireAnyRole} />
         }
-      | Loading =>
-        <div className={styles["loading"]}>
-          <Icons.Loading variant=Icons.Dark />
-        </div>
+      | Loading => <PageFrame.Loading />
       | Failure(err) => <ErrorPage.Unauthorized error={Api.showError(err)} />
       }
     }}
-  </main>
+  </PageFrame>
 }
 
-module Title = {
-  @react.component
-  let make = (~children: React.element) => <h1 className={styles["title"]}> children </h1>
-}
+module Title = PageFrame.Title
 
 module BackButton = {
   @react.component

@@ -1,16 +1,21 @@
-@module external styles: {..} = "./App/styles.module.scss"
+@module external melonLogo: string = "/static/svg/melon-head.svg"
+let styles = AppShell.styles
 
 module ConfiguredApp = {
   @react.component
   let make = (~oidc: Oidc.t, ~config: Config.t) => {
     let oidcUser = Oidc.getUser(oidc)
-    let api = Api.make(~config, ~oidc)
-    let bankApi = Api.makeBank(~config, ~oidc)
+    let api = Api.make(~host=config.apiUrl, ~oidc)
+    // The bank API serves everything under an /api prefix; request paths stay
+    // prefix-free (e.g. "/payments/..."). When bank_api_url is unset the host
+    // is meaningless -- callers must gate requests on Config.bankEnabled
+    // instead of relying on this falling back to a dead URL.
+    let bankApi = Api.make(~host=config.bankApiUrl->Option.getOr("") ++ "/api", ~oidc)
     let bankEnabled = config->Config.bankEnabled
 
     let (sessionState: Api.webData<Session.t>, setSessionState) = React.useState(RemoteData.init)
 
-    let (isNavOpen, setIsNavOpen) = React.useState(_ => true)
+    let (isNavOpen, setIsNavOpen) = Nav.useOpen()
     let (isProfileOpen, setIsProfileOpen) = React.useState(_ => false)
 
     let url = RescriptReactRouter.useUrl()
@@ -34,6 +39,8 @@ module ConfiguredApp = {
           <AppHeader
             toggleNav={_ => setIsNavOpen(v => !v)}
             isNavOpen
+            title="Orca / Melon Head"
+            logo=melonLogo
             openProfile={_ => setIsProfileOpen(_ => true)}
           />
 
