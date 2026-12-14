@@ -615,6 +615,114 @@ module MissingDuesButton = {
   }
 }
 
+/* Opens the missing dues email page, shown on the Payments tab only when the
+ member has an unpaid month there (same check as MissingDuesButton). */
+/* DD.MM.YYYY in local time */
+let formatDay = (date: Date.t) => {
+  let pad = n => n->Int.toString->String.padStart(2, "0")
+  pad(Date.getDate(date)) ++
+  "." ++
+  pad(Date.getMonth(date) + 1) ++
+  "." ++
+  Int.toString(Date.getFullYear(date))
+}
+
+/* Every logged reminder sent to the member, newest first; read only. */
+module RemindersPanel = {
+  let viewKind = (c: MemberData.reminder) =>
+    switch c.kind {
+    | "missing_dues" => "Missing dues"
+    | other => other
+    }
+
+  @react.component
+  let make = (~reminders: array<MemberData.reminder>) =>
+    <ul className={styles["reminders"]}>
+      {reminders
+      ->Array.map(c =>
+        <li key={Uuid.toString(c.id)}>
+          <header>
+            <strong> {React.string(viewKind(c) ++ " " ++ c.channel)} </strong>
+            <span> {React.string(c.remindedAt->Date.toLocaleString)} </span>
+          </header>
+          <p>
+            {React.string(
+              c.recipient->Option.mapOr("", r => "To " ++ r ++ ", ") ++
+              "sent by " ++
+              c.remindedByName,
+            )}
+          </p>
+        </li>
+      )
+      ->React.array}
+    </ul>
+}
+
+/* Top of the Payments tab: "Send missing dues email" while a month is missing,
+ and the date of the latest reminder, which opens the whole reminder history. */
+module MissingDuesEmailButton = {
+  @react.component
+  let make = (
+    ~api: Api.t,
+    ~paymentsData: Api.webData<array<PaymentData.transaction>>,
+    ~detail: MemberData.detail,
+  ) => {
+    let (reminders, _, _) =
+      api->Hook.getData(
+        ~path="/members/" ++ Uuid.toString(detail.id) ++ "/reminders",
+        ~decoder=Json.Decode.array(MemberData.Decode.reminder),
+      )
+    let (isOpen, setOpen) = React.useState(() => false)
+
+    let hasMissing = PaymentHistory.hasMissingMonth(
+      ~joinDate=PaymentHistory.joinDateOf(detail),
+      ~leftAt=detail.leftAt,
+      ~paymentsData,
+    )
+    let latest = switch reminders {
+    | Success(rows) => rows->Array.get(0)
+    | _ => None
+    }
+
+    if hasMissing || latest->Option.isSome {
+      <div className={styles["missingDuesEmail"]}>
+        {hasMissing
+          ? <Button
+              onClick={_ =>
+                RescriptReactRouter.push(
+                  "/members/" ++ Uuid.toString(detail.id) ++ "/missing-dues-email",
+                )}
+            >
+              {React.string("Send missing dues email (currently paying)")}
+            </Button>
+          : React.null}
+        {switch latest {
+        | Some(c) =>
+          <button
+            type_="button" className={styles["contactedOn"]} onClick={_ => setOpen(_ => true)}
+          >
+            {React.string("Contacted on " ++ formatDay(c.remindedAt))}
+          </button>
+        | None => React.null
+        }}
+        {switch (isOpen, reminders) {
+        | (true, Success(rows)) =>
+          <Notes.Drawer
+            title={React.string("Reminder history")}
+            ariaLabel="Reminder history"
+            onClose={() => setOpen(_ => false)}
+          >
+            <RemindersPanel reminders=rows />
+          </Notes.Drawer>
+        | _ => React.null
+        }}
+      </div>
+    } else {
+      React.null
+    }
+  }
+}
+
 /* Requests the files only once rendered, i.e. when the Files tab is open --
  workplace reps never get that tab, so they never hit the staff-only endpoint. */
 module FilesTab = {
@@ -1105,7 +1213,16 @@ let make = (~api, ~bankApi, ~bankEnabled, ~id, ~modal) => {
         <Tabbed.Content tab=Payments handlers=tabHandlers>
           {switch detail {
           | Success(d) =>
-            <PaymentHistory paymentsData joinDate={PaymentHistory.joinDateOf(d)} leftAt=d.leftAt />
+            <>
+              <SessionContext.RequireRole anyOf=[Session.ManageMembers]>
+                <SessionContext.RequireBankRole anyOf=[Session.PaymentHistory]>
+                  <MissingDuesEmailButton api paymentsData detail=d />
+                </SessionContext.RequireBankRole>
+              </SessionContext.RequireRole>
+              <PaymentHistory
+                paymentsData joinDate={PaymentHistory.joinDateOf(d)} leftAt=d.leftAt
+              />
+            </>
           | _ => <Loading />
           }}
         </Tabbed.Content>

@@ -100,6 +100,16 @@ type historyEntry = {
   changedByName: option<string>,
 }
 
+/* One row of `member_reminders`: when and how the member was reminded. */
+type reminder = {
+  id: Uuid.t,
+  kind: string,
+  channel: string,
+  recipient: option<string>,
+  remindedByName: string,
+  remindedAt: Date.t,
+}
+
 let historyFields: array<(string, edit => string)> = [
   ("First Name", e => e.firstName),
   ("Last Name", e => e.lastName),
@@ -237,6 +247,15 @@ module Decode = {
     }
   })
 
+  let reminder = object(field => {
+    id: field.required("id", Uuid.decode),
+    kind: field.required("kind", string),
+    channel: field.required("channel", string),
+    recipient: field.required("recipient", option(string)),
+    remindedByName: field.required("reminded_by_name", string),
+    remindedAt: field.required("reminded_at", date),
+  })
+
   let occupation = object(field => {
     id: field.required("id", Uuid.decode),
     companyName: field.required("company_name", option(string)),
@@ -303,10 +322,13 @@ module Encode = {
 
   let dict = (encoder, d) => JSON.Encode.object(Dict.mapValues(d, v => encoder(v)))
 
-  let emailInfo = (emailInfo: emailInfo) =>
-    object([
-      ("body", string(emailInfo.body)),
-      ("subject", string(emailInfo.subject)),
-      ("variables", dict(string, emailInfo.variables)),
-    ])
+  // `extra`: more fields of the request, e.g. the missing dues email's `qr_png`
+  let emailInfo = (~extra=[], emailInfo: emailInfo) =>
+    object(
+      [
+        ("body", string(emailInfo.body)),
+        ("subject", string(emailInfo.subject)),
+        ("variables", dict(string, emailInfo.variables)),
+      ]->Array.concat(extra),
+    )
 }

@@ -713,6 +713,53 @@ async fn unreadable_json_bodies_are_refused() {
 }
 
 #[tokio::test]
+#[ignore = "needs postgres, see docs/testing.md"]
+async fn member_email_refuses_broken_template_and_missing_address() {
+    let mut app = TestApp::with_db().await;
+    let id = app.insert_member("m", None).await;
+    let uri = format!("/members/{id}/send_email");
+
+    let broken = json!({ "subject": "S", "body": "{{#if name}} unclosed", "variables": {} });
+    let (status, response) = app.admin_call(Method::POST, &uri, Some(broken)).await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{response}");
+
+    // members.email is NOT NULL; a blank address counts as missing
+    sqlx::query("UPDATE members SET email = '' WHERE id = $1")
+        .bind(id)
+        .execute(app.admin())
+        .await
+        .expect("blank email");
+    let valid = json!({ "subject": "S", "body": "Hello", "variables": {} });
+    let (status, response) = app.admin_call(Method::POST, &uri, Some(valid)).await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{response}");
+    assert_eq!(
+        response["error"]["description"],
+        "Member has no email address"
+    );
+
+    assert_eq!(app.queued(), Vec::<String>::new(), "nothing queued");
+}
+
+#[tokio::test]
+async fn missing_dues_email_refuses_non_png_attachment() {
+    let mut app = TestApp::without_db();
+    let uri = format!("/members/{}/send_missing_dues_email", Uuid::new_v4());
+    for qr_png in [
+        "",
+        "not a data url",
+        // valid base64, but not a PNG
+        "data:image/png;base64,aGVsbG8=",
+        // a PNG, but declared as JPEG
+        "data:image/jpeg;base64,iVBORw0KGgo=",
+    ] {
+        let body = json!({ "subject": "S", "body": "B", "variables": {}, "qr_png": qr_png });
+        let status = app.admin_status(Method::POST, &uri, Some(body)).await;
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{qr_png}");
+    }
+    assert_eq!(app.queued(), Vec::<String>::new(), "nothing queued");
+}
+
+#[tokio::test]
 async fn oidc_group_lookup_bad_requests() {
     let app = TestApp::without_db();
     for (group, description) in [

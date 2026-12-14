@@ -242,7 +242,7 @@ module Panel = {
  list. Closes on Escape, a click on the backdrop or the close button. */
 module Drawer = {
   @react.component
-  let make = (~title: React.element, ~onClose: unit => unit, ~children) => {
+  let make = (~title: React.element, ~onClose: unit => unit, ~ariaLabel="Notes", ~children) => {
     React.useEffect0(() => {
       let onKeyDown = e =>
         if e->key == "Escape" {
@@ -254,7 +254,7 @@ module Drawer = {
 
     <>
       <div className={styles["backdrop"]} onClick={_ => onClose()} />
-      <aside className={styles["drawer"]} role="dialog" ariaLabel="Notes">
+      <aside className={styles["drawer"]} role="dialog" ariaLabel>
         <header className={styles["drawerHeader"]}>
           <span> title </span>
           <button className={styles["closeBtn"]} title="Close" onClick={_ => onClose()}>

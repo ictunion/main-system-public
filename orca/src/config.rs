@@ -19,6 +19,8 @@ pub struct Config {
     pub email_sender_name: Option<String>,
     pub treasurer_reply_email: String,
     pub treasurer_reply_name: String,
+    /// Reply-To and Bcc of the missing dues email
+    pub missing_dues_email_inbox: String,
     pub host: String,
     pub admin_host: Option<String>,
     pub postgres: String,
@@ -101,6 +103,9 @@ impl Config {
         let treasurer_reply_name = figment
             .extract_inner("treasurer_reply_name")
             .unwrap_or("ICT Union Treasurer".to_string());
+        let missing_dues_email_inbox = figment
+            .extract_inner("missing_dues_email_inbox")
+            .unwrap_or("fees@ictunion.cz".to_string());
 
         let host = figment
             .extract_inner("host")
@@ -223,6 +228,7 @@ impl Config {
             email_sender_name,
             treasurer_reply_email,
             treasurer_reply_name,
+            missing_dues_email_inbox,
             host,
             admin_host,
             postgres,

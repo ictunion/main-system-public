@@ -1,0 +1,17 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\nINSERT INTO member_reminders\n    ( member_id, kind, channel, recipient, reminded_by_sub, reminded_by_name )\nVALUES ( $1, 'missing_dues', 'email', $2, $3, $4 )\n",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text",
+        "Uuid",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "4b64a038b8cfc3d47d957829fcc097f1f0d524f20cfee8b505640551318344aa"
+}

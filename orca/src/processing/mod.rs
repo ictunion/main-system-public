@@ -19,7 +19,7 @@ use log::{error, info, warn};
 use std::process::{ExitStatus, Stdio};
 use thiserror::Error;
 
-mod query;
+pub(crate) mod query;
 pub mod workplace_documents;
 
 use crate::civicrm::CiviCrm;
@@ -57,6 +57,18 @@ pub enum Command {
     NewRegistrationRequest(Id<RegistrationRequest>, ImageData),
     ResentRegistrationEmail(Id<RegistrationRequest>),
     SendEmailAsTreasurer(String, String, String, String),
+    /// Missing dues email with the QR Platba PNG attached; replies and a Bcc copy go to the fees inbox
+    /// Logged in `member_reminders` once sent.
+    SendMissingDuesEmail {
+        member_id: Id<Member>,
+        full_name: String,
+        subject: String,
+        email: String,
+        message_mjml: String,
+        qr_png: Vec<u8>,
+        sent_by_sub: Uuid,
+        sent_by_name: String,
+    },
     /// Create the member's Keycloak account. With the accepting admin's token, the member
     /// is then sent to newsletter-system, `keycloak_sub` included; without one (startup
     /// backfill, manual account creation) newsletter-system's daily sync picks it up.
@@ -87,6 +99,9 @@ impl std::fmt::Display for Command {
             }
             Self::SendEmailAsTreasurer(_, _, email, _) => {
                 write!(f, "SendEmailAsTreasurer to member with email: {email}")
+            }
+            Self::SendMissingDuesEmail { email, .. } => {
+                write!(f, "SendMissingDuesEmail to member with email: {email}")
             }
             Self::NewMemberCreated(id, _) => {
                 write!(f, "NewMemberCreated id: {id}")
@@ -249,8 +264,8 @@ async fn process(
     use Command::{
         JoinMemberGroups, MemberEmailChangeRequested, MemberEmailChanged, NewMemberCreated,
         NewRegistrationRequest, NewWorkplaceDocument, RenameCiviCrmWorkplace,
-        ResentRegistrationEmail, SendEmailAsTreasurer, SendNotificationToTreasurer,
-        SyncCiviCrmMember,
+        ResentRegistrationEmail, SendEmailAsTreasurer, SendMissingDuesEmail,
+        SendNotificationToTreasurer, SyncCiviCrmMember,
     };
 
     match command {
@@ -264,12 +279,7 @@ async fn process(
             send_verification_email(config, db_pool, &application_details, pdf_data).await?;
         }
         SendEmailAsTreasurer(full_name, subject, email, message_mjml) => {
-            let opts = mrml::prelude::render::RenderOptions::default();
-            let message_html = mrml::parse(&message_mjml)
-                .map_err(|e| ProcessingError::MjmlParse(e.to_string()))?
-                .element
-                .render(&opts)
-                .map_err(|e| ProcessingError::MjmlRender(e.to_string()))?;
+            let message_html = render_mjml(&message_mjml)?;
 
             let sender_info: Mailbox = format!(
                 "{} <{}>",
@@ -292,6 +302,27 @@ async fn process(
                 .subject(subject)
                 .multipart(MultiPart::related().singlepart(SinglePart::html(message_html)))?;
             send_email(config, message).await?;
+        }
+        SendMissingDuesEmail {
+            member_id,
+            full_name,
+            subject,
+            email,
+            message_mjml,
+            qr_png,
+            sent_by_sub,
+            sent_by_name,
+        } => {
+            send_missing_dues_email(config, &full_name, subject, &email, &message_mjml, qr_png)
+                .await?;
+            query::insert_missing_dues_reminder(
+                db_pool,
+                member_id,
+                &email,
+                sent_by_sub,
+                &sent_by_name,
+            )
+            .await?;
         }
         NewMemberCreated(member_id, token) => {
             process_new_member_created(
@@ -396,6 +427,51 @@ async fn join_member_groups(
     }
 
     Ok(())
+}
+
+async fn send_missing_dues_email(
+    config: &Config,
+    full_name: &str,
+    subject: String,
+    email: &str,
+    message_mjml: &str,
+    qr_png: Vec<u8>,
+) -> Result<(), ProcessingError> {
+    let message_html = render_mjml(message_mjml)?;
+
+    let sender_info: Mailbox = format!(
+        "{} <{}>",
+        config.email_sender_name.clone().unwrap_or_default(),
+        config.email_sender_email
+    )
+    .parse()?;
+    let fees_inbox: Mailbox = config.missing_dues_email_inbox.parse()?;
+
+    let message = Message::builder()
+        .from(sender_info)
+        .reply_to(fees_inbox.clone())
+        .to(format!("{full_name} <{email}>").parse()?)
+        .bcc(fees_inbox)
+        .subject(subject)
+        .multipart(
+            MultiPart::mixed()
+                .singlepart(SinglePart::html(message_html))
+                .singlepart(
+                    Attachment::new(String::from("qr-platba.png"))
+                        // This should never fail, the content type is a constant
+                        .body(qr_png, "image/png".parse().unwrap()),
+                ),
+        )?;
+    send_email(config, message).await
+}
+
+fn render_mjml(message_mjml: &str) -> Result<String, ProcessingError> {
+    let opts = mrml::prelude::render::RenderOptions::default();
+    mrml::parse(message_mjml)
+        .map_err(|e| ProcessingError::MjmlParse(e.to_string()))?
+        .element
+        .render(&opts)
+        .map_err(|e| ProcessingError::MjmlRender(e.to_string()))
 }
 
 async fn send_email(config: &Config, message: Message) -> Result<(), ProcessingError> {

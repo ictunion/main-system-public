@@ -23,6 +23,7 @@ email_sender_email = "noreply@ictunion.cz"
 email_sender_name = "ICT Union"
 treasurer_reply_email = "treasurer@ictunion.cz"
 treasurer_reply_name = "ICT Union Treasurer"
+missing_dues_email_inbox = "fees@ictunion.cz"
 templates_dir = "./templates/emails"
 
 # newsletter-system base URL, e.g. "https://newsletter.example.org".

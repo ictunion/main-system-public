@@ -418,6 +418,7 @@ fn test_config() -> Config {
         email_sender_name: None,
         treasurer_reply_email: "treasurer@example.com".into(),
         treasurer_reply_name: "Treasurer".into(),
+        missing_dues_email_inbox: "fees@example.com".into(),
         host: "http://localhost:8000".into(),
         admin_host: None,
         postgres: String::new(),

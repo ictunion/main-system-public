@@ -101,3 +101,69 @@ describe("PaymentQr.spdField", () => {
     t->expect(PaymentQr.spdField(spd, "FRQ"))->Expect.toEqual(None)
   })
 })
+
+describe("QrPlatba.localAccount", () => {
+  test("turns a Czech IBAN into prefix-account/bank", t => {
+    t->expect(QrPlatba.localAccount("CZ6508000000192000145399"))->Expect.toBe("19-2000145399/0800")
+  })
+
+  test("leaves out an empty prefix and drops the BIC", t => {
+    t
+    ->expect(QrPlatba.localAccount("CZ0020100000002802034324+FIOBCZPPXXX"))
+    ->Expect.toBe("2802034324/2010")
+  })
+
+  test("returns other accounts as they are", t => {
+    t
+    ->expect(QrPlatba.localAccount("SK3112000000198742637541"))
+    ->Expect.toBe("SK3112000000198742637541")
+  })
+})
+
+describe("PaymentHistory.missingMonths", () => {
+  // Four months ago; the previous month is still within its deadline.
+  let now = Date.make()
+  let joinDate = Date.makeWithYMD(
+    ~year=now->Date.getFullYear,
+    ~month=now->Date.getMonth - 4,
+    ~day=1,
+  )
+  let yearMonth = monthsAgo => {
+    let d = Date.makeWithYMD(
+      ~year=now->Date.getFullYear,
+      ~month=now->Date.getMonth - monthsAgo,
+      ~day=1,
+    )
+    (d->Date.getFullYear, d->Date.getMonth + 1)
+  }
+
+  test("lists the unpaid months past their deadline, oldest first", t => {
+    t
+    ->expect(
+      PaymentHistory.missingMonths(~joinDate, ~leftAt=None, ~paymentsData=RemoteData.Success([])),
+    )
+    ->Expect.toEqual([yearMonth(4), yearMonth(3), yearMonth(2)])
+  })
+
+  test("is empty until the history is loaded", t => {
+    t
+    ->expect(
+      PaymentHistory.missingMonths(~joinDate, ~leftAt=None, ~paymentsData=RemoteData.Loading),
+    )
+    ->Expect.toEqual([])
+  })
+})
+
+describe("MemberMissingDuesEmail.viewMonthCount", () => {
+  test("uses the English plural", t => {
+    t->expect(MemberMissingDuesEmail.viewMonthCount(1, ~isCs=false))->Expect.toBe("1 month")
+    t->expect(MemberMissingDuesEmail.viewMonthCount(3, ~isCs=false))->Expect.toBe("3 months")
+  })
+
+  test("uses the three Czech forms", t => {
+    t->expect(MemberMissingDuesEmail.viewMonthCount(1, ~isCs=true))->Expect.toBe("1 měsíc")
+    t->expect(MemberMissingDuesEmail.viewMonthCount(4, ~isCs=true))->Expect.toBe("4 měsíce")
+    t->expect(MemberMissingDuesEmail.viewMonthCount(5, ~isCs=true))->Expect.toBe("5 měsíců")
+    t->expect(MemberMissingDuesEmail.viewMonthCount(12, ~isCs=true))->Expect.toBe("12 měsíců")
+  })
+})

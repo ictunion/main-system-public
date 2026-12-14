@@ -174,10 +174,10 @@ let viewCellStatus = (status: cellStatus, ~texts: SharedTexts.payments, ~monthNa
   | LoadingCell => <span> {React.string("...")} </span>
   }
 
-/* True when any month since joining reads as Missing in the payment history.
-   Only a loaded history counts: while loading, or after a failure, there is
-   nothing to say the member owes anything. */
-let hasMissingMonth = (
+/* Year and month (1-12) of every month since joining that reads as Missing in
+   the payment history, oldest first. Only a loaded history counts: while
+   loading, or after a failure, there is nothing to say the member owes anything. */
+let missingMonths = (
   ~joinDate: Date.t,
   ~leftAt: option<Date.t>,
   ~paymentsData: Api.webData<array<PaymentData.transaction>>,
@@ -193,8 +193,8 @@ let hasMissingMonth = (
 
     Array.fromInitializer(~length=max(currentYear - joinYear + 1, 1), i =>
       joinYear + i
-    )->Array.some(year =>
-      Array.fromInitializer(~length=12, i => i + 1)->Array.some(month =>
+    )->Array.flatMap(year =>
+      Array.fromInitializer(~length=12, i => i + 1)->Array.filterMap(month =>
         switch cellStatus(
           ~year,
           ~month,
@@ -205,15 +205,19 @@ let hasMissingMonth = (
           ~leftYearMonth,
           ~paymentsData,
         ) {
-        | Missing => true
-        | _ => false
+        | Missing => Some((year, month))
+        | _ => None
         }
       )
     )
   | Idle
   | Loading
-  | Failure(_) => false
+  | Failure(_) => []
   }
+
+// True when any month since joining reads as Missing, see `missingMonths`.
+let hasMissingMonth = (~joinDate, ~leftAt, ~paymentsData) =>
+  missingMonths(~joinDate, ~leftAt, ~paymentsData)->Array.length > 0
 
 /* Month-by-month dues grid for one member, from the month they joined
  (`joinDate`) to now. Months from `leftAt` on read as NOT MEMBER. */

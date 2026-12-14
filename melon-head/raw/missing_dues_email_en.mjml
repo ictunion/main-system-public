@@ -1,0 +1,51 @@
+<mj-text>
+    Dear {{#if first_name}}{{first_name}}{{else}}member{{/if}},
+</mj-text>
+
+<mj-text>
+    Hope you are doing well.
+</mj-text>
+
+<mj-text>
+    We are reaching out to you regarding your membership dues.
+</mj-text>
+
+<mj-text>
+    We are in the process of improving our membership dues’ system and trying to fix any remaining bugs, holes, and missing links.
+</mj-text>
+
+<mj-text>
+    It seems you are a paying member with some older fees from the past still unpaid.
+    Our system is showing that you are missing <b>{{missing_months}}</b>, <b>{{missing_amount}}</b> in total.
+</mj-text>
+
+<mj-text>
+    Is this correct? It’s possible a payment may have been assigned incorrectly even though you paid.
+    If so, can you please let us know so we can fix it on our end?
+</mj-text>
+
+<mj-text>
+    If you indeed have missing dues, we would appreciate it if you were able to send us the missing amount
+    as a one time payment of <b>{{missing_amount}}</b> to our bank account <b>{{bank_account}}</b>
+    with variable symbol <b>{{variable_symbol}}</b>.
+    You can also scan the QR code attached to this email in your banking app.
+</mj-text>
+
+<mj-text>
+    If your current circumstances make it difficult for you to repay the missing amount, you can request a waiver on your unpaid dues.
+    Please respond to this email with the request and we will process it.
+</mj-text>
+
+<mj-text>
+    We appreciate your continued membership, support, and solidarity.
+</mj-text>
+
+<mj-text>
+    If you have any questions, don’t hesitate to reach out to us at <a href='mailto:fees@ictunion.cz'>fees@ictunion.cz</a>.
+</mj-text>
+
+<mj-text>
+    In solidarity,<br/>
+    Daniil Svirin<br/>
+    ICT Union
+</mj-text>

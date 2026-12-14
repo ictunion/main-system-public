@@ -60,6 +60,10 @@ module ConfiguredApp = {
             <MemberWelcome api id={Data.Uuid.unsafeFromString(id)} modal />
           | list{"members", id, "workplacewelcome"} =>
             <MemberWorkplaceWelcome api id={Data.Uuid.unsafeFromString(id)} modal />
+          | list{"members", id, "missing-dues-email"} =>
+            <MemberMissingDuesEmail
+              api bankApi bankEnabled id={Data.Uuid.unsafeFromString(id)} modal
+            />
           | list{"elected-offices"} => <ElectedOffices api modal />
           | list{"settings"} => <Settings api session=sessionState modal config />
           | list{"workplaces"} => <Workplaces api modal />

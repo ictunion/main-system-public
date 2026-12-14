@@ -1,0 +1,50 @@
+<mj-text>
+    Ahoj{{#if first_name}} {{first_name}}{{/if}},
+</mj-text>
+
+<mj-text>
+    doufáme, že se máš dobře.
+</mj-text>
+
+<mj-text>
+    Píšeme ti kvůli tvým členským příspěvkům.
+</mj-text>
+
+<mj-text>
+    Právě vylepšujeme náš systém sledování členských příspěvků a snažíme se opravit zbývající chyby, mezery a chybějící platby.
+</mj-text>
+
+<mj-text>
+    Vypadá to, že příspěvky aktuálně platíš, ale některé starší měsíce zůstaly nezaplacené.
+    Podle našeho systému ti chybí platba za <b>{{missing_months}}</b>, celkem <b>{{missing_amount}}</b>.
+</mj-text>
+
+<mj-text>
+    Sedí to? Je možné, že nějaká platba byla přiřazena špatně, přestože jsi zaplatil*a.
+    Pokud je to tak, dej nám prosím vědět, ať to můžeme u nás opravit.
+</mj-text>
+
+<mj-text>
+    Pokud jsi příspěvky opravdu neodeslal*a, budeme rádi, když nám chybějící částku pošleš jednorázovou platbou
+    <b>{{missing_amount}}</b> na náš účet <b>{{bank_account}}</b> s variabilním symbolem <b>{{variable_symbol}}</b>.
+    Můžeš také ve své bankovní aplikaci naskenovat QR kód, který je přiložený k tomuto e-mailu.
+</mj-text>
+
+<mj-text>
+    Pokud je pro tebe v současné situaci obtížné chybějící částku doplatit, můžeš požádat o prominutí nezaplacených příspěvků.
+    V takovém případě odpověz na tento e-mail se žádostí a my ji vyřídíme.
+</mj-text>
+
+<mj-text>
+    Děkujeme, že jsi stále s námi, a za tvou podporu a solidaritu.
+</mj-text>
+
+<mj-text>
+    Pokud máš jakékoli dotazy, neváhej nám napsat na <a href='mailto:fees@ictunion.cz'>fees@ictunion.cz</a>.
+</mj-text>
+
+<mj-text>
+    V solidaritě,<br/>
+    Daniil Svirin<br/>
+    ICT odbory
+</mj-text>

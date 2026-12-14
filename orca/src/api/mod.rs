@@ -209,6 +209,23 @@ impl ApiError {
         Self::Custom(custom_error)
     }
 
+    pub fn unprocessable(description: &str) -> ApiError {
+        let custom_error = CustomError {
+            status: StatusCode::UNPROCESSABLE_ENTITY,
+            json: json!(
+            {
+                "error": {
+                    "code": 422,
+                    "reason": "Unprocessable Entity",
+                    "description": description
+                }
+            }
+            ),
+        };
+
+        Self::Custom(custom_error)
+    }
+
     pub fn invalid_group_id() -> ApiError {
         let custom_error = CustomError {
             status: StatusCode::BAD_REQUEST,

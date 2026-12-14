@@ -241,6 +241,71 @@ async fn member_send_email() {
 
 #[tokio::test]
 #[ignore = "needs postgres, see docs/testing.md"]
+async fn member_send_missing_dues_email() {
+    let mut app = TestApp::with_db().await;
+    let id = app.insert_member("m", None).await;
+
+    let email = json!({
+        "subject": "Dues",
+        "body": "Missing {{missing_amount}}",
+        "variables": { "missing_amount": "680.00 CZK" },
+        "qr_png": SIGNATURE,
+    });
+    let uri = format!("/members/{id}/send_missing_dues_email");
+    assert_eq!(
+        app.admin_status(Method::POST, &uri, Some(email)).await,
+        StatusCode::ACCEPTED
+    );
+    assert_eq!(
+        app.queued(),
+        ["SendMissingDuesEmail to member with email: m@example.com"]
+    );
+}
+
+/// The row processing writes after the email went out, as the `orca` role,
+/// comes back from `GET /members/{id}/reminders` newest first.
+#[tokio::test]
+#[ignore = "needs postgres, see docs/testing.md"]
+async fn member_reminders_list_logged_missing_dues_emails() {
+    let app = TestApp::with_db().await;
+    let id = app.insert_member("m", None).await;
+
+    for name in ["First", "Second"] {
+        let mut tx = app.admin().begin().await.expect("begin");
+        sqlx::query("SET LOCAL ROLE orca")
+            .execute(&mut *tx)
+            .await
+            .expect("become orca");
+        crate::processing::query::insert_missing_dues_reminder(
+            &mut *tx,
+            id.into(),
+            "m@example.com",
+            ADMIN_SUB,
+            name,
+        )
+        .await
+        .expect("orca may log a reminder");
+        tx.commit().await.expect("commit");
+    }
+
+    let (status, body) = app
+        .admin_call(Method::GET, &format!("/members/{id}/reminders"), None)
+        .await;
+    assert_eq!(status, StatusCode::OK);
+    let names: Vec<&str> = body
+        .as_array()
+        .expect("list")
+        .iter()
+        .map(|c| c["reminded_by_name"].as_str().expect("name"))
+        .collect();
+    assert_eq!(names, ["Second", "First"]);
+    assert_eq!(body[0]["kind"], "missing_dues");
+    assert_eq!(body[0]["channel"], "email");
+    assert_eq!(body[0]["recipient"], "m@example.com");
+}
+
+#[tokio::test]
+#[ignore = "needs postgres, see docs/testing.md"]
 async fn member_update_case_only_email_is_no_email_change() {
     let mut app = TestApp::with_db().await;
     let id = app.insert_member("m", None).await;

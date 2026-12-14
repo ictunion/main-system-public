@@ -215,6 +215,12 @@ fn routes() -> Vec<Route> {
             Any(&[ManageMembers]),
             || json!({ "subject": "Subject", "body": "Body", "variables": {} }),
         ),
+        with_body(
+            M::POST,
+            "/members/{id}/send_missing_dues_email",
+            Any(&[ManageMembers]),
+            || json!({ "subject": "Subject", "body": "Body", "variables": {}, "qr_png": "" }),
+        ),
         route(
             M::GET,
             "/members/{id}",
@@ -229,6 +235,7 @@ fn routes() -> Vec<Route> {
         ),
         route(M::GET, "/members/{id}/files", Any(&[ListMembers])),
         route(M::GET, "/members/{id}/history", Any(&[ListMembers])),
+        route(M::GET, "/members/{id}/reminders", Any(&[ManageMembers])),
         route(
             M::GET,
             "/members/{id}/occupations",

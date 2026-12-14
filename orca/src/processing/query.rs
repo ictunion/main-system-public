@@ -245,3 +245,30 @@ WHERE mw.member_id = $1
     .fetch_all(pool)
     .await
 }
+
+/// Logs a missing dues email that went out.
+pub async fn insert_missing_dues_reminder<'a, E>(
+    executor: E,
+    member_id: Id<Member>,
+    recipient: &str,
+    reminded_by_sub: Uuid,
+    reminded_by_name: &str,
+) -> sqlx::Result<()>
+where
+    E: sqlx::Executor<'a, Database = sqlx::Postgres>,
+{
+    sqlx::query!(
+        r#"
+INSERT INTO member_reminders
+    ( member_id, kind, channel, recipient, reminded_by_sub, reminded_by_name )
+VALUES ( $1, 'missing_dues', 'email', $2, $3, $4 )
+"#,
+        member_id as _,
+        recipient,
+        reminded_by_sub,
+        reminded_by_name,
+    )
+    .execute(executor)
+    .await?;
+    Ok(())
+}

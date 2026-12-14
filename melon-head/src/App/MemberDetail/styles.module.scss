@@ -121,3 +121,78 @@
     border: 1px solid var(--color4);
     background: var(--background-color);
 }
+
+/* Placeholder values above the email editor */
+.variables {
+    display: grid;
+    grid-template-columns: max-content 1fr;
+    gap: 4px 12px;
+
+    dt {
+        font-family: monospace;
+    }
+
+    dd {
+        margin: 0;
+        font-weight: 600;
+    }
+}
+
+/* "Send missing dues email" above the payment history: tight under the tabs, clear of the grid */
+.missing-dues-email {
+    display: flex;
+    align-items: center;
+    gap: 16px;
+    margin: -2px 0 20px;
+}
+
+/* "Contacted on DD.MM.YYYY": opens the reminder history drawer */
+.contacted-on {
+    background: transparent;
+    border: none;
+    padding: 0;
+    font: inherit;
+    color: var(--color4);
+    text-decoration: underline;
+    cursor: pointer;
+}
+
+.reminders {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+
+    header {
+        display: flex;
+        justify-content: space-between;
+        gap: 12px;
+    }
+
+    p {
+        margin: 4px 0 0;
+    }
+}
+
+/* Collapsed variable list in an info box: "Show variables" toggles it */
+.variables-toggle {
+    summary {
+        cursor: pointer;
+        font-weight: 600;
+    }
+
+    .hide-label,
+    &[open] .show-label {
+        display: none;
+    }
+
+    &[open] .hide-label {
+        display: inline;
+    }
+
+    .variables {
+        margin: 8px 0 0;
+    }
+}

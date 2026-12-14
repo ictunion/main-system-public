@@ -2,8 +2,9 @@ use uuid::Uuid;
 
 use super::partial_date::PartialDate;
 use super::{
-    MemberDetail, MemberHistoryEntry, MemberOffice, MemberOfficePatch, MemberStatusData,
-    MemberSummary, NewMember, NewMemberOffice, Note, Occupation, SelfOccupation, UpdateMember,
+    MemberDetail, MemberHistoryEntry, MemberOffice, MemberOfficePatch, MemberReminder,
+    MemberStatusData, MemberSummary, NewMember, NewMemberOffice, Note, Occupation, SelfOccupation,
+    UpdateMember,
 };
 use crate::api::files::FileInfo;
 use crate::data::{FileType, Id, Member, MemberNumber, Office};
@@ -1272,4 +1273,24 @@ SELECT EXISTS (
     .await?;
 
     Ok(found)
+}
+
+pub async fn list_reminders(pool: &DbPool, id: Id<Member>) -> sqlx::Result<Vec<MemberReminder>> {
+    sqlx::query_as!(
+        MemberReminder,
+        r#"
+SELECT id
+, kind
+, channel
+, recipient
+, reminded_by_name
+, reminded_at
+FROM member_reminders
+WHERE member_id = $1
+ORDER BY reminded_at DESC
+"#,
+        id as _
+    )
+    .fetch_all(pool)
+    .await
 }

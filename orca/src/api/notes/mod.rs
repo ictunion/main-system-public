@@ -121,7 +121,8 @@ async fn authorize(
     Err(staff_denial.into())
 }
 
-fn author_name(claims: &JwtClaims) -> String {
+/// Display name for "written/sent by" columns: the token name, else the email.
+pub(crate) fn author_name(claims: &JwtClaims) -> String {
     claims
         .name
         .as_deref()

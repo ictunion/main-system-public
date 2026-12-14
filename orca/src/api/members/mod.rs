@@ -24,6 +24,7 @@ use crate::api::workplaces;
 use crate::data::{Id, Member, MemberNumber, Office};
 use crate::db::DbPool;
 use crate::generate;
+use crate::media::RawBase64;
 use crate::newsletter::Newsletter;
 use crate::processing::{Command, EmailChange, EmailChangeRequest, QueueSender};
 use crate::server::oid::{JwtToken, Provider, Role, User};
@@ -146,6 +147,39 @@ pub struct EmailInfo {
 const WRAPPER_CS: &str = include_str!("../../../email_templates/member_email_cs.mjml");
 const WRAPPER_EN: &str = include_str!("../../../email_templates/member_email_en.mjml");
 
+/// Member's name, address and the email body rendered into the MJML wrapper in their language.
+/// Refused with 422 when the member has no email or the body isn't a valid template.
+fn render_member_email(
+    member_detail: &MemberDetail,
+    email_info: &EmailInfo,
+) -> Result<(String, String, String), ApiError> {
+    let email = member_detail
+        .email
+        .as_deref()
+        .filter(|email| !email.trim().is_empty())
+        .ok_or_else(|| ApiError::unprocessable("Member has no email address"))?
+        .to_string();
+
+    let wrapper = match member_detail.language.as_deref() {
+        Some("cs") => WRAPPER_CS,
+        _ => WRAPPER_EN,
+    };
+    let message_mjml = Handlebars::new()
+        .render_template(
+            &wrapper.replace("{body}", &email_info.body),
+            &email_info.variables,
+        )
+        .map_err(|err| ApiError::unprocessable(&format!("Invalid email template: {err}")))?;
+
+    let full_name = format!(
+        "{} {}",
+        member_detail.first_name.as_deref().unwrap_or(""),
+        member_detail.last_name.as_deref().unwrap_or("")
+    );
+
+    Ok((full_name, email, message_mjml))
+}
+
 async fn send_email(
     State(db_pool): State<DbPool>,
     State(oid_provider): State<Arc<Provider>>,
@@ -157,24 +191,7 @@ async fn send_email(
     oid_provider.require_role(&token, Role::ManageMembers)?;
 
     let member_detail = query::detail(&db_pool, id).await?;
-
-    let wrapper = match member_detail.language.as_deref() {
-        Some("cs") => WRAPPER_CS,
-        _ => WRAPPER_EN,
-    };
-    let message_mjml = Handlebars::new()
-        .render_template(
-            &wrapper.replace("{body}", &email_info.body),
-            &email_info.variables,
-        )
-        .unwrap();
-
-    let full_name = format!(
-        "{} {}",
-        member_detail.first_name.as_deref().unwrap_or(""),
-        member_detail.last_name.as_deref().unwrap_or("")
-    );
-    let email = member_detail.email.as_deref().unwrap_or("").to_string();
+    let (full_name, email, message_mjml) = render_member_email(&member_detail, &email_info)?;
 
     queue
         .send(Command::SendEmailAsTreasurer(
@@ -187,6 +204,56 @@ async fn send_email(
 
     Ok(SuccessResponse::Accepted)
 }
+
+#[derive(Debug, Deserialize)]
+pub struct MissingDuesEmailInfo {
+    #[serde(flatten)]
+    email: EmailInfo,
+    /// Missing dues QR Platba code as a `data:image/png;base64,...` URL, attached to the email
+    qr_png: RawBase64,
+}
+
+async fn send_missing_dues_email(
+    State(db_pool): State<DbPool>,
+    State(oid_provider): State<Arc<Provider>>,
+    State(queue): State<QueueSender>,
+    token: JwtToken,
+    ApiPath(id): ApiPath<Id<Member>>,
+    ApiJson(info): ApiJson<MissingDuesEmailInfo>,
+) -> Response<SuccessResponse> {
+    let claims = oid_provider
+        .require_role(&token, Role::ManageMembers)?
+        .claims;
+
+    let qr_png = info
+        .qr_png
+        .to_image_data()
+        .ok()
+        .filter(|image| image.image_type == "png" && image.to_vec().starts_with(PNG_MAGIC))
+        .ok_or(StatusCode::UNPROCESSABLE_ENTITY)?
+        .to_vec()
+        .clone();
+
+    let member_detail = query::detail(&db_pool, id).await?;
+    let (full_name, email, message_mjml) = render_member_email(&member_detail, &info.email)?;
+
+    queue
+        .send(Command::SendMissingDuesEmail {
+            member_id: id,
+            full_name,
+            subject: info.email.subject,
+            email,
+            message_mjml,
+            qr_png,
+            sent_by_sub: claims.sub,
+            sent_by_name: crate::api::notes::author_name(&claims),
+        })
+        .await?;
+
+    Ok(SuccessResponse::Accepted)
+}
+
+const PNG_MAGIC: &[u8] = b"\x89PNG\r\n\x1a\n";
 
 #[cfg_attr(test, derive(serde::Deserialize))]
 #[derive(Debug, Serialize, sqlx::FromRow)]
@@ -427,6 +494,30 @@ async fn list_occupations(
 }
 
 /// Previous values of the member's personal data, newest change first.
+/// One row of `member_reminders`: when and how the member was reminded.
+#[cfg_attr(test, derive(serde::Deserialize))]
+#[derive(Debug, Serialize)]
+pub struct MemberReminder {
+    id: Uuid,
+    kind: String,
+    channel: String,
+    recipient: Option<String>,
+    reminded_by_name: String,
+    reminded_at: DateTime<Utc>,
+}
+
+/// Newest first.
+async fn list_reminders(
+    State(db_pool): State<DbPool>,
+    State(oid_provider): State<Arc<Provider>>,
+    token: JwtToken,
+    ApiPath(id): ApiPath<Id<Member>>,
+) -> Response<Json<Vec<MemberReminder>>> {
+    oid_provider.require_role(&token, Role::ManageMembers)?;
+
+    Ok(Json(query::list_reminders(&db_pool, id).await?))
+}
+
 async fn history(
     State(db_pool): State<DbPool>,
     State(oid_provider): State<Arc<Provider>>,
@@ -1366,12 +1457,17 @@ pub(crate) fn router() -> Router<AppState> {
         .route("/current", get(list_current))
         .route("/{id}/send_email", post(send_email))
         .route(
+            "/{id}/send_missing_dues_email",
+            post(send_missing_dues_email),
+        )
+        .route(
             "/{id}",
             get(detail).patch(update_member).delete(remove_member),
         )
         .route("/{id}/accept", patch(accept))
         .route("/{id}/files", get(list_files))
         .route("/{id}/history", get(history))
+        .route("/{id}/reminders", get(list_reminders))
         .route(
             "/{id}/occupations",
             get(list_occupations).post(create_occupation),
