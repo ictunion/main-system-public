@@ -287,6 +287,7 @@ async fn create_workplace(
 /// Once set, a field can be changed but never cleared again.
 #[derive(Debug, Deserialize)]
 pub struct UpdateWorkplace {
+    email: Option<String>,
     newsletter_id: Option<i32>,
     company_id: Option<String>,
     company_address: Option<String>,
@@ -311,9 +312,14 @@ async fn update(
 ) -> Response<Json<WorkplaceSummary>> {
     oid_provider.require_role(&token, Role::ManageWorkplaces)?;
 
+    update.email = normalize_text(update.email);
     update.company_id = normalize_text(update.company_id);
     update.company_address = normalize_text(update.company_address);
     update.workplace_short_name = normalize_text(update.workplace_short_name);
+
+    if update.email.is_some() {
+        oid_provider.require_role(&token, Role::SuperPowers)?;
+    }
 
     let old = query::detail(&db_pool, workplace_id).await?;
 

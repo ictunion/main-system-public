@@ -36,3 +36,23 @@ test("admin opens a workplace from the list and edits it", async ({ page }) => {
     company_address: "Nová 2, Brno",
   });
 });
+
+test("super-admin changes the workplace email", async ({ page }) => {
+  await login(page);
+  const workplace = fixture("workplace_summary");
+  const api = await mockApi(page, {
+    "GET /session/current": session(["list-workplaces", "manage-workplaces", "super-powers"]),
+    [`GET /workplaces/${ids.workplace}`]: workplace,
+    [`GET /workplaces/${ids.workplace}/representatives`]: [],
+    [`PATCH /workplaces/${ids.workplace}`]: (req) => ({ ...workplace, ...req.postDataJSON() }),
+  });
+
+  await page.goto(`/workplaces/${ids.workplace}`);
+  await page.getByRole("button", { name: "Edit", exact: true }).click();
+  await page.getByLabel("Email", { exact: true }).fill("new@example.com");
+  await page.getByRole("button", { name: "Save" }).click();
+
+  await expect(page.getByText("new@example.com")).toBeVisible();
+  const patch = api.calls.find((c) => c.method === "PATCH");
+  expect(patch?.body).toMatchObject({ email: "new@example.com" });
+});

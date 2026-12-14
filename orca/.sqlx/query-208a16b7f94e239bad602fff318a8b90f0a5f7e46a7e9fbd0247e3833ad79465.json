@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "\nUPDATE workplaces\nSET newsletter_id = COALESCE($2, newsletter_id)\n    , company_id = COALESCE($3, company_id)\n    , company_address = COALESCE($4, company_address)\n    , workplace_short_name = COALESCE($5, workplace_short_name)\nWHERE id = $1\nRETURNING id\n    , name\n    , email\n    , created_at\n    , keycloak_group_id\n    , keycloak_executive_group_id\n    , announced_at\n    , established_at\n    , cancelled_at\n    , newsletter_id\n    , company_id\n    , company_address\n    , workplace_short_name\n    , (SELECT COUNT(*) FROM members_workplaces mw WHERE mw.workplace_id = id)::bigint AS \"member_count!: i64\"\n",
+  "query": "\nUPDATE workplaces\nSET newsletter_id = COALESCE($2, newsletter_id)\n    , company_id = COALESCE($3, company_id)\n    , company_address = COALESCE($4, company_address)\n    , workplace_short_name = COALESCE($5, workplace_short_name)\n    , email = COALESCE($6, email)\nWHERE id = $1\nRETURNING id\n    , name\n    , email\n    , created_at\n    , keycloak_group_id\n    , keycloak_executive_group_id\n    , announced_at\n    , established_at\n    , cancelled_at\n    , newsletter_id\n    , company_id\n    , company_address\n    , workplace_short_name\n    , (SELECT COUNT(*) FROM members_workplaces mw WHERE mw.workplace_id = id)::bigint AS \"member_count!: i64\"\n",
   "describe": {
     "columns": [
       {
@@ -159,6 +159,7 @@
         "Int4",
         "Text",
         "Text",
+        "Text",
         "Text"
       ]
     },
@@ -179,5 +180,5 @@
       null
     ]
   },
-  "hash": "5a365ca938e78a0c75cbd67168a5a35e40ed6c868a3a1e9f134f5e213c6d8a6f"
+  "hash": "208a16b7f94e239bad602fff318a8b90f0a5f7e46a7e9fbd0247e3833ad79465"
 }

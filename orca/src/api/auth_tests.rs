@@ -617,6 +617,19 @@ async fn other_roles_are_refused_with_403() {
 }
 
 #[tokio::test]
+async fn workplace_email_change_needs_super_powers() {
+    let app = TestApp::without_db();
+    let route = with_body(
+        Method::PATCH,
+        "/workplaces/{workplace_id}",
+        Access::Any(&[SuperPowers]),
+        || json!({ "email": "new@example.com" }),
+    );
+    let status = route.send(&app, Some(&token(&[ManageWorkplaces]))).await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+}
+
+#[tokio::test]
 #[ignore = "needs postgres, see docs/testing.md"]
 async fn allowed_callers_pass_the_guard() {
     let mut app = TestApp::with_db().await;

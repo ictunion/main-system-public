@@ -131,6 +131,12 @@ module EditWorkplace = {
     ~detail: WorkplaceData.summary,
     ~setDetail,
   ) => {
+    // Orca accepts an email change only with super-powers
+    let canEditEmail =
+      React.useContext(SessionContext.context)->RemoteData.unwrap(~default=false, s =>
+        Session.hasRole(s, ~role=Session.SuperPowers)
+      )
+    let (email, setEmail) = React.useState(_ => detail.email->Email.toString)
     let (newsletterId, setNewsletterId) = React.useState(_ =>
       detail.newsletterId->Option.mapOr("", x => Int.toString(x))
     )
@@ -145,7 +151,9 @@ module EditWorkplace = {
      can be changed but not removed. Say so instead of silently keeping it. */
     let clearedField = {
       let cleared = (isStored: bool, input: string) => isStored && input->String.trim == ""
-      if cleared(detail.newsletterId->Option.isSome, newsletterId) {
+      if cleared(canEditEmail, email) {
+        Some("Email")
+      } else if cleared(detail.newsletterId->Option.isSome, newsletterId) {
         Some("Newsletter ID")
       } else if cleared(detail.workplaceShortName->Option.isSome, shortName) {
         Some("Short Name")
@@ -176,12 +184,19 @@ module EditWorkplace = {
       | (Error(msg), _) => setError(_ => Some(msg))
       | (_, Some(field)) => setError(_ => Some(field ++ " can be changed, but not removed"))
       | (Ok(parsedNewsletterId), None) =>
-        let body = Json.Encode.object([
-          ("newsletter_id", Json.Encode.option(Json.Encode.int)(parsedNewsletterId)),
-          ("workplace_short_name", text(shortName)),
-          ("company_id", text(companyId)),
-          ("company_address", text(companyAddress)),
-        ])
+        // Without super-powers the key is left out: Orca refuses any email in the body
+        let emailField = canEditEmail ? [("email", text(email))] : []
+        let body = Json.Encode.object(
+          Array.concat(
+            emailField,
+            [
+              ("newsletter_id", Json.Encode.option(Json.Encode.int)(parsedNewsletterId)),
+              ("workplace_short_name", text(shortName)),
+              ("company_id", text(companyId)),
+              ("company_address", text(companyAddress)),
+            ],
+          ),
+        )
         let req =
           api->Api.patchJson(
             ~path="/workplaces/" ++ Uuid.toString(id),
@@ -201,6 +216,14 @@ module EditWorkplace = {
     }
 
     <Form onSubmit>
+      {canEditEmail
+        ? <Form.TextField
+            label="Email"
+            placeholder="evilcorp@ictunion.cz"
+            value=email
+            onInput={v => setEmail(_ => v)}
+          />
+        : React.null}
       <Form.TextField
         label="Newsletter ID"
         placeholder="42"

@@ -337,6 +337,7 @@ SET newsletter_id = COALESCE($2, newsletter_id)
     , company_id = COALESCE($3, company_id)
     , company_address = COALESCE($4, company_address)
     , workplace_short_name = COALESCE($5, workplace_short_name)
+    , email = COALESCE($6, email)
 WHERE id = $1
 RETURNING id
     , name
@@ -358,6 +359,7 @@ RETURNING id
         update.company_id.as_deref(),
         update.company_address.as_deref(),
         update.workplace_short_name.as_deref(),
+        update.email.as_deref(),
     )
     .fetch_one(pool)
     .await
