@@ -16,18 +16,18 @@
 
 <mj-text>
     Vypadá to, že příspěvky aktuálně platíš, ale některé starší měsíce zůstaly nezaplacené.
-    Podle našeho systému ti chybí platba za <b>{{missing_months}}</b>, celkem <b>{{missing_amount}}</b>.
+    Podle databáze ti chybí platba za <b>{{missing_months}}</b>, celkem <b>{{missing_amount}}</b>.
 </mj-text>
 
 <mj-text>
     Sedí to? Je možné, že nějaká platba byla přiřazena špatně, přestože jsi zaplatil*a.
-    Pokud je to tak, dej nám prosím vědět, ať to můžeme u nás opravit.
+    Pokud je to tak, dej prosím vědět, ať to můžeme opravit v databázi.
 </mj-text>
 
 <mj-text>
     Pokud jsi příspěvky opravdu neodeslal*a, budeme rádi, když nám chybějící částku pošleš jednorázovou platbou
     <b>{{missing_amount}}</b> na náš účet <b>{{bank_account}}</b> s variabilním symbolem <b>{{variable_symbol}}</b>.
-    Můžeš také ve své bankovní aplikaci naskenovat QR kód, který je přiložený k tomuto e-mailu.
+    Můžeš také ve své bankovní aplikaci naskenovat přiložený QR kód.
 </mj-text>
 
 <mj-text>
@@ -36,7 +36,7 @@
 </mj-text>
 
 <mj-text>
-    Děkujeme, že jsi stále s námi, a za tvou podporu a solidaritu.
+    Super, že stále držíš basu s ostatními pracujícími v českém IT sektoru.
 </mj-text>
 
 <mj-text>
