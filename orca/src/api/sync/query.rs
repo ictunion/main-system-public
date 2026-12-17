@@ -51,8 +51,9 @@ SELECT m.member_number
       ) AS "workplace_newsletter_id: i32"
     , m.sub AS keycloak_sub
 FROM members AS m
-WHERE m.onboarding_finished_at IS NOT NULL
-  AND m.left_at IS NULL
+-- new (not yet onboarded) members included: accepting an application already pushes
+-- them to newsletter-system, so leaving them out here would mark them as gone
+WHERE m.left_at IS NULL
 "#
     )
     .fetch_all(pool)

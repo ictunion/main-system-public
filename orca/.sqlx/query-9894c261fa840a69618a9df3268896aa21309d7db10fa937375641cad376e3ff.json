@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "\nSELECT m.member_number\n    , m.email\n    , CONCAT_WS(' ', NULLIF(m.first_name, ''), NULLIF(m.last_name, '')) AS \"name!: String\"\n    , m.city\n    -- orca's own emails fall back to English for a missing language\n    , COALESCE(m.language, 'en') AS \"lang!: String\"\n    , (\n        SELECT w.newsletter_id\n        FROM members_workplaces mw\n        JOIN workplaces w ON w.id = mw.workplace_id\n        WHERE mw.member_id = m.id\n          AND w.newsletter_id IS NOT NULL\n        ORDER BY w.name\n        LIMIT 1\n      ) AS \"workplace_newsletter_id: i32\"\n    , m.sub AS keycloak_sub\nFROM members AS m\nWHERE m.onboarding_finished_at IS NOT NULL\n  AND m.left_at IS NULL\n",
+  "query": "\nSELECT m.member_number\n    , m.email\n    , CONCAT_WS(' ', NULLIF(m.first_name, ''), NULLIF(m.last_name, '')) AS \"name!: String\"\n    , m.city\n    -- orca's own emails fall back to English for a missing language\n    , COALESCE(m.language, 'en') AS \"lang!: String\"\n    , (\n        SELECT w.newsletter_id\n        FROM members_workplaces mw\n        JOIN workplaces w ON w.id = mw.workplace_id\n        WHERE mw.member_id = m.id\n          AND w.newsletter_id IS NOT NULL\n        ORDER BY w.name\n        LIMIT 1\n      ) AS \"workplace_newsletter_id: i32\"\n    , m.sub AS keycloak_sub\nFROM members AS m\n-- new (not yet onboarded) members included: accepting an application already pushes\n-- them to newsletter-system, so leaving them out here would mark them as gone\nWHERE m.left_at IS NULL\n",
   "describe": {
     "columns": [
       {
@@ -79,5 +79,5 @@
       true
     ]
   },
-  "hash": "8d53b02e6ee4b70b2576bc86b846d1b8c1ddd1b454150ad730bac99ab13a18bc"
+  "hash": "9894c261fa840a69618a9df3268896aa21309d7db10fa937375641cad376e3ff"
 }
