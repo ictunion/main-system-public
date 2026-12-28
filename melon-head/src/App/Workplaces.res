@@ -94,18 +94,31 @@ let newWorkplaceModal = (~api, ~modal, ~refreshWorkplaces): Modal.modalContent =
   content: <NewWorkplace api modal refreshWorkplaces />,
 }
 
+let statusText = (r: WorkplaceData.summary) =>
+  switch WorkplaceData.getStatus(r) {
+  | Initial => "Initial"
+  | Established => "Established"
+  | Announced => "Announced"
+  | Cancelled => "Cancelled"
+  }
+
 let columns: array<DataTable.column<WorkplaceData.summary>> = [
   {
+    id: "id",
     name: "ID",
     minMax: ("100px", "1fr"),
     view: r => <Link.Uuid uuid={r.id} toPath={uuid => "/workplaces/" ++ uuid} />,
+    compare: DataTable.byString((r: WorkplaceData.summary) => Some(Data.Uuid.toString(r.id))),
   },
   {
+    id: "name",
     name: "Name",
     minMax: ("150px", "2fr"),
     view: r => r.name->React.string,
+    compare: DataTable.byString((r: WorkplaceData.summary) => Some(r.name)),
   },
   {
+    id: "membersLink",
     name: "",
     minMax: ("160px", "160px"),
     view: r =>
@@ -118,27 +131,57 @@ let columns: array<DataTable.column<WorkplaceData.summary>> = [
       </Button>,
   },
   {
+    id: "email",
     name: "Email",
     minMax: ("250px", "2fr"),
     view: r => r.email->(email => <Link.Email email />),
+    compare: DataTable.byString((r: WorkplaceData.summary) => Some(Data.Email.toString(r.email))),
   },
   {
+    id: "memberCount",
     name: "Member count",
     minMax: ("50px", "1fr"),
     view: r => r.memberCount->(memberCount => React.string(memberCount->Int.toString)),
+    compare: DataTable.byInt((r: WorkplaceData.summary) => r.memberCount),
   },
   {
+    id: "status",
     name: "Status",
     minMax: ("120px", "1fr"),
-    view: r =>
-      switch WorkplaceData.getStatus(r) {
-      | Initial => "Initial"
-      | Established => "Established"
-      | Announced => "Announced"
-      | Cancelled => "Cancelled"
-      }->React.string,
+    view: r => r->statusText->React.string,
+    compare: DataTable.byString((r: WorkplaceData.summary) => Some(statusText(r))),
   },
 ]
+
+/* One tab's table: sortable (sort in the URL), column picker stored per
+ browser, and a name search in the URL (`?q=`). A tab switch pushes a new hash
+ URL, which drops search and sort. */
+module Table = {
+  @react.component
+  let make = (~workplaces: Api.webData<array<WorkplaceData.summary>>, ~children) => {
+    let query = MemberFilter.useQuery()
+    let q = query->String.trim->MemberFilter.fold
+    let shown =
+      workplaces->RemoteData.map(rows =>
+        rows->Array.filter(r => r.name->MemberFilter.fold->String.includes(q))
+      )
+
+    <DataTable
+      data=shown
+      columns
+      toolbar={<MemberFilter
+        value=query onChange=MemberFilter.setQuery placeholder="Name" ariaLabel="Filter by name"
+      />}
+      configurable=true
+      storageKey="workplaces"
+      sortParam="sort"
+    >
+      <MemberFilter.Empty query noMatch="No matching workplace found">
+        children
+      </MemberFilter.Empty>
+    </DataTable>
+  }
+}
 
 module InPreparation = {
   @react.component
@@ -156,9 +199,9 @@ module InPreparation = {
       None
     }, [refreshKey])
 
-    <DataTable data=workplaces columns>
+    <Table workplaces>
       <p> {React.string("There are no workplaces in preparation.")} </p>
-    </DataTable>
+    </Table>
   }
 }
 
@@ -178,9 +221,9 @@ module Active = {
       None
     }, [refreshKey])
 
-    <DataTable data=workplaces columns>
+    <Table workplaces>
       <p> {React.string("There are no active workplaces.")} </p>
-    </DataTable>
+    </Table>
   }
 }
 
@@ -200,9 +243,9 @@ module Inactive = {
       None
     }, [refreshKey])
 
-    <DataTable data=workplaces columns>
+    <Table workplaces>
       <p> {React.string("There are no inactive workplaces.")} </p>
-    </DataTable>
+    </Table>
   }
 }
 
@@ -222,9 +265,9 @@ module All = {
       None
     }, [refreshKey])
 
-    <DataTable data=workplaces columns>
+    <Table workplaces>
       <p> {React.string("Currently there are no workplaces.")} </p>
-    </DataTable>
+    </Table>
   }
 }
 

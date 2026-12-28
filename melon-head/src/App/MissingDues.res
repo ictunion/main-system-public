@@ -249,16 +249,34 @@ module PaymentInfo = {
     }
 }
 
-/* Order of the missing dues list, switched by clicking the Missed Months or
- Last Company header. One direction each, no toggling. */
-type sortBy =
-  | ByMissedMonths
-  | ByLastCompany
+/* Missed Months and Ever Paid columns, shared with MyWorkplaceMissingDues. */
+let missedMonthsColumn = (
+  ~api,
+  ~bankApi,
+  ~missedOf: MemberData.summary => int,
+) => MemberSummaryTable.Custom({
+  id: "missedMonths",
+  name: "Missed Months",
+  minMax: ("140px", "1fr"),
+  view: r => <MissedMonthsCell api bankApi member=r missedMonths={missedOf(r)} />,
+  compare: DataTable.byInt(missedOf),
+})
+
+let everPaidColumn = (~hasEverPaidOf: MemberData.summary => bool) => {
+  let text = r => hasEverPaidOf(r) ? "Yes" : "No"
+  MemberSummaryTable.Custom({
+    id: "everPaid",
+    name: "Ever Paid",
+    minMax: ("120px", "1fr"),
+    view: r => React.string(text(r)),
+    compare: DataTable.byString((r: MemberData.summary) => Some(text(r))),
+  })
+}
 
 module NeverPaidFilter = {
   @react.component
   let make = (~checked, ~onChange: unit => unit) =>
-    <Form.CheckboxButton checked onChange={_ => onChange()}>
+    <Form.CheckboxButton checked onChange={_ => onChange()} small=true>
       {React.string("Never paid only")}
     </Form.CheckboxButton>
 }
@@ -266,8 +284,8 @@ module NeverPaidFilter = {
 module HideSingleMissingFilter = {
   @react.component
   let make = (~checked, ~onChange: unit => unit) =>
-    <Form.CheckboxButton checked onChange={_ => onChange()}>
-      {React.string("Hide single missing payment")}
+    <Form.CheckboxButton checked onChange={_ => onChange()} small=true>
+      {React.string("Hide single missing")}
     </Form.CheckboxButton>
 }
 
@@ -279,9 +297,13 @@ module DuesNotes = {
     byId: Map.t<string, NoteData.summary>,
     onOpen: MemberData.summary => unit,
   ): MemberSummaryTable.column => Custom({
+    id: "notes",
     name: "Notes",
     minMax: ("250px", "4fr"),
     view: r => <Notes.Cell summary={Notes.summaryOf(byId, r.id)} onOpen={() => onOpen(r)} />,
+    compare: DataTable.byString((r: MemberData.summary) =>
+      Notes.summaryOf(byId, r.id)->Option.map(s => s.latestBody)
+    ),
   })
 
   /* Members with a dues thread who are not in the bank API's missing list for
@@ -327,27 +349,57 @@ module DuesNotes = {
       }
   }
 
-  module Section = {
+  /* Content of the Dues Notes tab: `resolved` members with their own notes
+     drawer. Reports how many there are through `onCount`, so the page can
+     hide the tab when it would be empty; renders nothing while not `active`. */
+  module Tab = {
     @react.component
-    let make = (~members: array<MemberData.summary>, ~notesColumn: MemberSummaryTable.column) =>
-      if Array.length(members) == 0 {
-        React.null
-      } else {
+    let make = (
+      ~api: Api.t,
+      ~members: Api.webData<array<MemberData.summary>>,
+      ~missing: Api.webData<'a>,
+      ~isMissing: MemberData.summary => bool,
+      ~active: bool,
+      ~onCount: int => unit,
+    ) => {
+      let (notesById, _, refreshNotes) = Notes.useSummary(api, NoteData.MemberDues)
+      let (notesFor, setNotesFor) = React.useState(() => None)
+      let notesColumn = column(notesById, m => setNotesFor(_ => Some(m)))
+      let rows = members->resolved(~byId=notesById, ~missing, ~isMissing)
+
+      let count = Array.length(rows)
+      React.useEffect1(() => {
+        onCount(count)
+        None
+      }, [count])
+
+      if active {
         <>
-          <h2> {React.string("Dues Notes")} </h2>
           <p>
             {React.string(
               "Members with dues notes who are not missing any dues in the selected period. Read the outcome and clear the notes.",
             )}
           </p>
           <MemberSummaryTable
-            data=RemoteData.Success(members)
+            data=RemoteData.Success(rows)
             columns=[Id, MemberNumber, FirstName, LastName, notesColumn, Email, Phone]
           />
+          <Drawer
+            api member=notesFor onClose={() => setNotesFor(_ => None)} onChange=refreshNotes
+          />
         </>
+      } else {
+        React.null
       }
+    }
   }
 }
+
+let missingPath = (~year, ~month) =>
+  switch month {
+  | Some(m) => "/payments/" ++ Int.toString(year) ++ "/" ++ Int.toString(m) ++ "/missing"
+  | None => "/payments/" ++ Int.toString(year) ++ "/missing"
+  }
 
 /* Split out so a change of year or month remounts it (via `key` in the parent)
  and re-runs the bank API request -- Hook.getData only fetches on mount. */
@@ -361,17 +413,12 @@ module MissingList = {
     ~members: Api.webData<array<MemberData.summary>>,
     ~onlyNeverPaid: bool,
     ~hideSingleMissing: bool,
-    ~sortBy: sortBy,
-    ~setSortBy: sortBy => unit,
+    ~toolbar: React.element,
     ~exportCsv: React.ref<option<unit => unit>>,
     ~setCanExport: bool => unit,
   ) => {
-    let path = switch month {
-    | Some(m) => "/payments/" ++ Int.toString(year) ++ "/" ++ Int.toString(m) ++ "/missing"
-    | None => "/payments/" ++ Int.toString(year) ++ "/missing"
-    }
-
-    let (missing, _, _) = bankApi->Hook.getData(~path, ~decoder=PaymentData.Decode.missing)
+    let (missing, _, _) =
+      bankApi->Hook.getData(~path=missingPath(~year, ~month), ~decoder=PaymentData.Decode.missing)
 
     let missingByNumber = missing->RemoteData.unwrap(~default=Map.make(), rows =>
       rows
@@ -392,22 +439,8 @@ module MissingList = {
       everPaid
     }
 
-    let byMissedMonths = (a, b) => missedOf(b) - missedOf(a)
-
-    // A to Z, members with no company last; most missed months first within one.
-    let byLastCompany = (a, b) =>
-      switch (MemberSummaryTable.lastCompanyOf(a), MemberSummaryTable.lastCompanyOf(b)) {
-      | (Some(x), Some(y)) =>
-        switch String.localeCompare(x, y) {
-        | 0.0 => byMissedMonths(a, b)
-        | order => order > 0.0 ? 1 : -1
-        }
-      | (Some(_), None) => -1
-      | (None, Some(_)) => 1
-      | (None, None) => byMissedMonths(a, b)
-      }
-
-    let sortHeader = (by): DataTable.sort => {active: sortBy == by, onSelect: () => setSortBy(by)}
+    let query = MemberFilter.useQuery()
+    let matchesQuery = MemberFilter.matches(query)
 
     let (notesById, _, refreshNotes) = Notes.useSummary(api, NoteData.MemberDues)
     let (notesFor, setNotesFor) = React.useState(() => None)
@@ -418,17 +451,13 @@ module MissingList = {
       ->Array.filter(m =>
         missingByNumber->Map.has(m.memberNumber) &&
         (!onlyNeverPaid || !hasEverPaidOf(m)) &&
-        (!hideSingleMissing || missedOf(m) != 1)
+        (!hideSingleMissing || missedOf(m) != 1) &&
+        matchesQuery(m)
       )
-      ->Array.toSorted((a, b) =>
-        (
-          switch sortBy {
-          | ByMissedMonths => byMissedMonths
-          | ByLastCompany => byLastCompany
-          }
-        )(a, b)->Int.toFloat
-      )
+      // Most missed months first until a header is clicked.
+      ->Array.toSorted((a, b) => Int.toFloat(missedOf(b) - missedOf(a)))
     )
+    let sortedRows = React.useRef([])
 
     // Same rows, order and columns as the table below.
     let onExportCsv = (rows: array<MemberData.summary>) => {
@@ -467,7 +496,8 @@ module MissingList = {
     /* The button lives in the page's filter row, above this component, so it
      reads the current export through a ref; only whether one exists is state. */
     exportCsv.current = switch (missing, displayedMembers) {
-    | (Success(_), Success(rows)) if Array.length(rows) > 0 => Some(() => onExportCsv(rows))
+    | (Success(_), Success(rows)) if Array.length(rows) > 0 =>
+      Some(() => onExportCsv(sortedRows.current))
     | _ => None
     }
     let canExport = exportCsv.current->Option.isSome
@@ -488,36 +518,21 @@ module MissingList = {
           MemberNumber,
           FirstName,
           LastName,
-          Custom({
-            name: "Missed Months",
-            minMax: ("140px", "1fr"),
-            view: r => <MissedMonthsCell api bankApi member=r missedMonths={missedOf(r)} />,
-            sort: sortHeader(ByMissedMonths),
-          }),
-          Custom({
-            name: "Ever Paid",
-            minMax: ("120px", "1fr"),
-            view: r => React.string(hasEverPaidOf(r) ? "Yes" : "No"),
-          }),
+          missedMonthsColumn(~api, ~bankApi, ~missedOf),
+          everPaidColumn(~hasEverPaidOf),
           notesColumn,
           LastCompany,
           Email,
           Phone,
         ]
-        sortOf={c =>
-          switch c {
-          | LastCompany => Some(sortHeader(ByLastCompany))
-          | _ => None
-          }}
+        toolbar
+        sortParam="sort"
+        sortedRowsRef=sortedRows
       >
-        <p> {React.string("No members are missing dues for the selected period.")} </p>
+        <MemberFilter.Empty query>
+          <p> {React.string("No members are missing dues for the selected period.")} </p>
+        </MemberFilter.Empty>
       </MemberSummaryTable>
-      <DuesNotes.Section
-        members={members->DuesNotes.resolved(~byId=notesById, ~missing, ~isMissing=m =>
-          missingByNumber->Map.has(m.memberNumber)
-        )}
-        notesColumn
-      />
       <DuesNotes.Drawer
         api member=notesFor onClose={() => setNotesFor(_ => None)} onChange=refreshNotes
       />
@@ -551,72 +566,94 @@ module CommentedList = {
     let commentOf = (m: MemberData.summary) =>
       commentByNumber->Map.get(m.memberNumber)->Option.getOr("")
 
-    let displayedMembers =
+    // Loading until the comments request ends, so the empty message does not flash first.
+    let displayedMembers = switch commented {
+    | Success(_) | Failure(_) =>
       members->RemoteData.map(rows =>
         rows->Array.filter(m => commentByNumber->Map.has(m.memberNumber))
       )
-
-    // Nothing to show and nothing pending -- don't render an empty table.
-    let isEmpty = switch displayedMembers {
-    | Success([]) => true
-    | _ => false
+    | _ => RemoteData.Loading
     }
 
-    if isEmpty {
-      React.null
-    } else {
-      <>
-        <h2> {React.string("Commented Transactions")} </h2>
-        {switch commented {
-        | Failure(err) => <Message.Error> {React.string(err->Api.showError)} </Message.Error>
-        | _ => React.null
-        }}
-        <MemberSummaryTable
-          data=displayedMembers
-          columns=[
-            Id,
-            MemberNumber,
-            FirstName,
-            LastName,
-            Custom({
-              name: "Admin Comment",
-              minMax: ("250px", "3fr"),
-              view: r => React.string(commentOf(r)),
-            }),
-            LastCompany,
-            Email,
-            Phone,
-          ]
-        >
-          <p> {React.string("No commented transactions for the selected period.")} </p>
-        </MemberSummaryTable>
-      </>
-    }
+    <>
+      {switch commented {
+      | Failure(err) => <Message.Error> {React.string(err->Api.showError)} </Message.Error>
+      | _ => React.null
+      }}
+      <MemberSummaryTable
+        data=displayedMembers
+        columns=[
+          Id,
+          MemberNumber,
+          FirstName,
+          LastName,
+          Custom({
+            id: "adminComment",
+            name: "Admin Comment",
+            minMax: ("250px", "3fr"),
+            view: r => React.string(commentOf(r)),
+          }),
+          LastCompany,
+          Email,
+          Phone,
+        ]
+      >
+        <p> {React.string("No commented transactions for the selected period.")} </p>
+      </MemberSummaryTable>
+    </>
   }
 }
 
 /* Split out so a change of tab remounts it (via `key` in the parent) and
  re-fetches the member list for that status. */
+/* Mounted on every tab (keyed by year/month, like MissingList) so the page
+ knows whether to show the Dues Notes tab at all. Looks at all members, as a
+ dues thread can belong to anyone.
+ shortcut: re-fetches the missing list and members MissingList also loads;
+ share them if the extra requests ever matter. */
+module DuesNotesList = {
+  @react.component
+  let make = (~api, ~bankApi, ~year, ~month, ~active, ~onCount) => {
+    let (missing, _, _) =
+      bankApi->Hook.getData(~path=missingPath(~year, ~month), ~decoder=PaymentData.Decode.missing)
+    let (members, _, _) =
+      api->Hook.getData(~path="/members", ~decoder=Json.Decode.array(MemberData.Decode.summary))
+    let missingNumbers =
+      missing->RemoteData.unwrap(~default=Set.make(), rows =>
+        rows->Array.map((r: PaymentData.missingPaymentMember) => r.memberNumber)->Set.fromArray
+      )
+
+    <DuesNotes.Tab
+      api members missing isMissing={m => missingNumbers->Set.has(m.memberNumber)} active onCount
+    />
+  }
+}
+
+type tab =
+  | Missing(option<MemberData.status>)
+  | Commented
+  | DuesNotesTab
+
 module Body = {
   @react.component
   let make = (
     ~api: Api.t,
     ~bankApi: Api.t,
-    ~tab: option<MemberData.status>,
+    ~tab: tab,
     ~year: int,
     ~month: option<int>,
     ~onlyNeverPaid: bool,
     ~hideSingleMissing: bool,
-    ~sortBy: sortBy,
-    ~setSortBy: sortBy => unit,
+    ~toolbar: React.element,
     ~exportCsv: React.ref<option<unit => unit>>,
     ~setCanExport: bool => unit,
   ) => {
+    // Commented transactions can belong to anyone, so that tab looks up all members.
     let membersPath = switch tab {
-    | None => "/members"
-    | Some(CurrentMember) => "/members/current"
-    | Some(PastMember) => "/members/past"
-    | Some(NewMember) => "/members/new"
+    | Missing(None) | Commented | DuesNotesTab => "/members"
+    | Missing(Some(CurrentMember)) => "/members/current"
+    | Missing(Some(PastMember)) => "/members/past"
+    | Missing(Some(NewMember)) => "/members/new"
     }
 
     let (members, _, _) =
@@ -624,7 +661,13 @@ module Body = {
 
     let monthKey = month->Option.mapOr("all", x => Int.toString(x))
 
-    <>
+    switch tab {
+    | DuesNotesTab => React.null // DuesNotesList, mounted by the page on every tab
+    | Commented =>
+      <CommentedList
+        key={"commented-" ++ Int.toString(year) ++ "-" ++ monthKey} bankApi year month members
+      />
+    | Missing(_) =>
       <MissingList
         key={Int.toString(year) ++ "-" ++ monthKey}
         api
@@ -634,24 +677,22 @@ module Body = {
         members
         onlyNeverPaid
         hideSingleMissing
-        sortBy
-        setSortBy
+        toolbar
         exportCsv
         setCanExport
       />
-      <CommentedList
-        key={"commented-" ++ Int.toString(year) ++ "-" ++ monthKey} bankApi year month members
-      />
-    </>
+    }
   }
 }
 
-let tabKey = (tab: option<MemberData.status>) =>
+let tabKey = (tab: tab) =>
   switch tab {
-  | None => "all"
-  | Some(CurrentMember) => "current"
-  | Some(PastMember) => "past"
-  | Some(NewMember) => "new"
+  | Missing(None) => "all"
+  | Missing(Some(CurrentMember)) => "current"
+  | Missing(Some(PastMember)) => "past"
+  | Missing(Some(NewMember)) => "new"
+  | Commented => "commented"
+  | DuesNotesTab => "dues-notes"
   }
 
 @react.component
@@ -663,12 +704,31 @@ let make = (~api: Api.t, ~bankApi: Api.t, ~bankEnabled: bool, ~bankAccount) => {
 
   let (onlyNeverPaid, setOnlyNeverPaid) = React.useState(_ => false)
   let (hideSingleMissing, setHideSingleMissing) = React.useState(_ => false)
-  let (sortBy, setSortBy) = React.useState(_ => ByMissedMonths)
+  let query = MemberFilter.useQuery()
   let exportCsv = React.useRef(None)
   let (canExport, setCanExport) = React.useState(_ => false)
 
-  let tabHandlers = Tabbed.make(Some(MemberData.CurrentMember))
-  let (activeTab, _) = tabHandlers
+  let defaultTab = Missing(Some(MemberData.CurrentMember))
+  let (activeTab, setActiveTab) = Tabbed.make(defaultTab)
+  // Search and sort live in the URL; switching tabs drops them, as on the Members page.
+  let tabHandlers = (
+    activeTab,
+    f => {
+      UrlParams.replace("q", None)
+      UrlParams.replace("sort", None)
+      setActiveTab(f)
+    },
+  )
+
+  // The Dues Notes tab shows only with something in it; leave it once it empties.
+  let (duesNotesCount, setDuesNotesCount) = React.useState(_ => 0)
+  React.useEffect2(() => {
+    if activeTab == DuesNotesTab && duesNotesCount == 0 {
+      setActiveTab(_ => defaultTab)
+    }
+    None
+  }, (activeTab, duesNotesCount))
+  let monthKey = month->Option.mapOr("all", x => Int.toString(x))
 
   <Page requireAnyRole=[ListMembers]>
     <Page.Title>
@@ -677,33 +737,43 @@ let make = (~api: Api.t, ~bankApi: Api.t, ~bankEnabled: bool, ~bankAccount) => {
     <RequireFeature enabled=bankEnabled>
       <SessionContext.RequireBankRole anyOf=[Session.PaymentHistory]>
         <PaymentInfo bankAccount />
-        <YearMonthFilter basePath="/missing-dues" year month currentYear />
-        <Button.Panel>
-          <Button
-            disabled={!canExport}
-            onClick={_ => exportCsv.current->Option.forEach(export => export())}
-          >
-            {React.string("Export CSV")}
-          </Button>
-          <span className={styles["actionSeparator"]} />
-          <NeverPaidFilter checked=onlyNeverPaid onChange={() => setOnlyNeverPaid(v => !v)} />
-          <HideSingleMissingFilter
-            checked=hideSingleMissing onChange={() => setHideSingleMissing(v => !v)}
-          />
-        </Button.Panel>
+        <YearMonthFilter year month currentYear />
+        // Export applies only to the missing list (its filters sit in that table's toolbar).
+        {activeTab == Commented || activeTab == DuesNotesTab
+          ? React.null
+          : <Button.Panel>
+              <Button
+                disabled={!canExport}
+                onClick={_ => exportCsv.current->Option.forEach(export => export())}
+              >
+                {React.string("Export CSV")}
+              </Button>
+            </Button.Panel>}
         <Tabbed.Tabs>
           <Tabbed.Tab
-            value=Some(MemberData.CurrentMember) handlers=tabHandlers color=Some("var(--color6)")
+            value=Missing(Some(MemberData.CurrentMember))
+            handlers=tabHandlers
+            color=Some("var(--color6)")
           >
             <span> {React.string("Current")} </span>
           </Tabbed.Tab>
           <Tabbed.Tab
-            value=Some(MemberData.PastMember) handlers=tabHandlers color=Some("var(--color7)")
+            value=Missing(Some(MemberData.PastMember))
+            handlers=tabHandlers
+            color=Some("var(--color7)")
           >
             <span> {React.string("Past")} </span>
           </Tabbed.Tab>
+          <Tabbed.Tab value=Commented handlers=tabHandlers color=Some("var(--color4)")>
+            <span> {React.string("Commented")} </span>
+          </Tabbed.Tab>
+          {duesNotesCount > 0
+            ? <Tabbed.Tab value=DuesNotesTab handlers=tabHandlers color=Some("var(--color5)")>
+                <span> {React.string("Dues Notes")} </span>
+              </Tabbed.Tab>
+            : React.null}
           <Tabbed.TabSpacer />
-          <Tabbed.Tab value=None handlers=tabHandlers color=Some("var(--color1)")>
+          <Tabbed.Tab value=Missing(None) handlers=tabHandlers color=Some("var(--color1)")>
             <span> {React.string("All")} </span>
           </Tabbed.Tab>
         </Tabbed.Tabs>
@@ -716,10 +786,24 @@ let make = (~api: Api.t, ~bankApi: Api.t, ~bankEnabled: bool, ~bankAccount) => {
           month
           onlyNeverPaid
           hideSingleMissing
-          sortBy
-          setSortBy={by => setSortBy(_ => by)}
+          toolbar={<>
+            <MemberFilter value=query onChange=MemberFilter.setQuery />
+            <NeverPaidFilter checked=onlyNeverPaid onChange={() => setOnlyNeverPaid(v => !v)} />
+            <HideSingleMissingFilter
+              checked=hideSingleMissing onChange={() => setHideSingleMissing(v => !v)}
+            />
+          </>}
           exportCsv
           setCanExport={can => setCanExport(_ => can)}
+        />
+        <DuesNotesList
+          key={"dues-notes-" ++ Int.toString(year) ++ "-" ++ monthKey}
+          api
+          bankApi
+          year
+          month
+          active={activeTab == DuesNotesTab}
+          onCount={n => setDuesNotesCount(_ => n)}
         />
       </SessionContext.RequireBankRole>
     </RequireFeature>

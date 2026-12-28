@@ -66,3 +66,16 @@ describe("MemberFilter.Empty", () => {
     t->expect(view("kral")->Render.text)->Expect.toBe("No matching member found")
   })
 })
+
+describe("MemberFilter.matchesPerson", () => {
+  test("a record without a member number matches names only", t => {
+    let matches = query =>
+      MemberFilter.matchesPerson(query)(
+        ~memberNumber=None,
+        ~firstName=Some("Jan"),
+        ~lastName=Some("Král"),
+      )
+    t->expect(matches("kral"))->Expect.toBe(true)
+    t->expect(matches("123"))->Expect.toBe(false)
+  })
+})

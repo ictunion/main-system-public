@@ -11,6 +11,8 @@ test("admin adds and deletes a dues note on the missing dues page", async ({ pag
   const api = await mockApi(page, {
     "GET /session/current": session(["list-members", "manage-notes"], ["payment-history"]),
     "GET /members/current": [fixture("member_summary")],
+    // The Dues Notes tab looks at all members to decide whether to show.
+    "GET /members": [fixture("member_summary")],
     [`GET /payments/${year}/missing`]: [fixture("payment_missing_member")],
     [`GET /payments/${year}/commented`]: [],
     "GET /notes/member_dues": () => (notes.length ? [fixture("note_summary")] : []),
@@ -51,6 +53,8 @@ test("QR icon next to missed months downloads the missing-dues code", async ({ p
   await mockApi(page, {
     "GET /session/current": session(["list-members"], ["payment-history"]),
     "GET /members/current": [fixture("member_summary")],
+    // The Dues Notes tab looks at all members to decide whether to show.
+    "GET /members": [fixture("member_summary")],
     [`GET /payments/${year}/missing`]: [fixture("payment_missing_member")],
     [`GET /payments/${year}/commented`]: [],
     "GET /payments/42/qr": fixture("payment_qr"),

@@ -1,7 +1,7 @@
 module NeverPaidFilter = {
   @react.component
   let make = (~checked, ~onChange: unit => unit) =>
-    <Form.CheckboxButton checked onChange={_ => onChange()}>
+    <Form.CheckboxButton checked onChange={_ => onChange()} small=true>
       {React.string("Never paid only")}
     </Form.CheckboxButton>
 }
@@ -35,6 +35,21 @@ let toSummary = (m: WorkplaceData.mineMember): MemberData.summary => {
   sub: None,
 }
 
+let missingPath = (~year, ~month) =>
+  switch month {
+  | Some(m) => "/payments/workplace/" ++ Int.toString(year) ++ "/" ++ Int.toString(m) ++ "/missing"
+  | None => "/payments/workplace/" ++ Int.toString(year) ++ "/missing"
+  }
+
+let useMembers = api => {
+  let (members, _, _) =
+    api->Hook.getData(
+      ~path="/workplaces/mine/members",
+      ~decoder=Json.Decode.array(WorkplaceData.DecodeMine.member),
+    )
+  members->RemoteData.map(rows => rows->Array.map(toSummary))
+}
+
 module MissingList = {
   @react.component
   let make = (
@@ -43,20 +58,12 @@ module MissingList = {
     ~year: int,
     ~month: option<int>,
     ~onlyNeverPaid: bool,
+    ~toolbar: React.element,
   ) => {
-    let path = switch month {
-    | Some(m) =>
-      "/payments/workplace/" ++ Int.toString(year) ++ "/" ++ Int.toString(m) ++ "/missing"
-    | None => "/payments/workplace/" ++ Int.toString(year) ++ "/missing"
-    }
+    let (missing, _, _) =
+      bankApi->Hook.getData(~path=missingPath(~year, ~month), ~decoder=PaymentData.Decode.missing)
 
-    let (missing, _, _) = bankApi->Hook.getData(~path, ~decoder=PaymentData.Decode.missing)
-
-    let (members, _, _) =
-      api->Hook.getData(
-        ~path="/workplaces/mine/members",
-        ~decoder=Json.Decode.array(WorkplaceData.DecodeMine.member),
-      )
+    let members = useMembers(api)
 
     let missingByNumber = missing->RemoteData.unwrap(~default=Map.make(), rows =>
       rows
@@ -77,17 +84,21 @@ module MissingList = {
       everPaid
     }
 
-    let summaries = members->RemoteData.map(rows => rows->Array.map(toSummary))
-
     let (notesById, _, refreshNotes) = Notes.useSummary(api, NoteData.MemberDues)
     let (notesFor, setNotesFor) = React.useState(() => None)
     let notesColumn = MissingDues.DuesNotes.column(notesById, m => setNotesFor(_ => Some(m)))
 
-    let displayedMembers = summaries->RemoteData.map(rows =>
+    let query = MemberFilter.useQuery()
+    let matchesQuery = MemberFilter.matches(query)
+
+    let displayedMembers = members->RemoteData.map(rows =>
       rows
       ->Array.filter(m =>
-        missingByNumber->Map.has(m.memberNumber) && (!onlyNeverPaid || !hasEverPaidOf(m))
+        missingByNumber->Map.has(m.memberNumber) &&
+        (!onlyNeverPaid || !hasEverPaidOf(m)) &&
+        matchesQuery(m)
       )
+      // Most missed months first until a header is clicked.
       ->Array.toSorted((a, b) => Int.toFloat(missedOf(b) - missedOf(a)))
     )
 
@@ -103,40 +114,48 @@ module MissingList = {
           MemberNumber,
           FirstName,
           LastName,
-          Custom({
-            name: "Missed Months",
-            minMax: ("140px", "1fr"),
-            // Rows exist only if the missing list loaded, which already needs
-            // view-workplace-payment-history -- the same role the history needs.
-            view: r =>
-              <MissingDues.MissedMonthsCell api bankApi member=r missedMonths={missedOf(r)} />,
-          }),
-          Custom({
-            name: "Ever Paid",
-            minMax: ("120px", "1fr"),
-            view: r => React.string(hasEverPaidOf(r) ? "Yes" : "No"),
-          }),
+          // Rows exist only if the missing list loaded, which already needs
+          // view-workplace-payment-history -- the same role the history needs.
+          MissingDues.missedMonthsColumn(~api, ~bankApi, ~missedOf),
+          MissingDues.everPaidColumn(~hasEverPaidOf),
           notesColumn,
           Email,
           Phone,
         ]
+        toolbar
+        sortParam="sort"
       >
-        <p> {React.string("No members are missing dues for the selected period.")} </p>
+        <MemberFilter.Empty query>
+          <p> {React.string("No members are missing dues for the selected period.")} </p>
+        </MemberFilter.Empty>
       </MemberSummaryTable>
-      <MissingDues.DuesNotes.Section
-        members={summaries->MissingDues.DuesNotes.resolved(
-          ~byId=notesById,
-          ~missing,
-          ~isMissing=m => missingByNumber->Map.has(m.memberNumber),
-        )}
-        notesColumn
-      />
       <MissingDues.DuesNotes.Drawer
         api member=notesFor onClose={() => setNotesFor(_ => None)} onChange=refreshNotes
       />
     </>
   }
 }
+
+/* Same role as MissingDues.DuesNotesList, for the caller's workplace.
+ shortcut: re-fetches the missing list and roster MissingList also loads. */
+module DuesNotesList = {
+  @react.component
+  let make = (~api, ~bankApi, ~year, ~month, ~active, ~onCount) => {
+    let (missing, _, _) =
+      bankApi->Hook.getData(~path=missingPath(~year, ~month), ~decoder=PaymentData.Decode.missing)
+    let members = useMembers(api)
+    let missingNumbers =
+      missing->RemoteData.unwrap(~default=Set.make(), rows =>
+        rows->Array.map((r: PaymentData.missingPaymentMember) => r.memberNumber)->Set.fromArray
+      )
+
+    <MissingDues.DuesNotes.Tab
+      api members missing isMissing={m => missingNumbers->Set.has(m.memberNumber)} active onCount
+    />
+  }
+}
+
+type tab = MissingTab | DuesNotesTab
 
 @react.component
 let make = (~api: Api.t, ~bankApi: Api.t, ~bankEnabled: bool, ~bankAccount) => {
@@ -146,6 +165,27 @@ let make = (~api: Api.t, ~bankApi: Api.t, ~bankEnabled: bool, ~bankAccount) => {
   let (year, month) = YearMonthFilter.fromSearch(~search=url.search, ~currentYear)
 
   let (onlyNeverPaid, setOnlyNeverPaid) = React.useState(_ => false)
+
+  let (activeTab, setActiveTab) = Tabbed.make(MissingTab)
+  // Search and sort live in the URL; switching tabs drops them.
+  let tabHandlers = (
+    activeTab,
+    f => {
+      UrlParams.replace("q", None)
+      UrlParams.replace("sort", None)
+      setActiveTab(f)
+    },
+  )
+  let query = MemberFilter.useQuery()
+  // The Dues Notes tab shows only with something in it; leave it once it empties.
+  let (duesNotesCount, setDuesNotesCount) = React.useState(_ => 0)
+  React.useEffect2(() => {
+    if activeTab == DuesNotesTab && duesNotesCount == 0 {
+      setActiveTab(_ => MissingTab)
+    }
+    None
+  }, (activeTab, duesNotesCount))
+  let monthKey = month->Option.mapOr("all", x => Int.toString(x))
 
   let (workplace, _, _) =
     api->Hook.getData(~path="/workplaces/mine", ~decoder=WorkplaceData.Decode.summary)
@@ -159,17 +199,39 @@ let make = (~api: Api.t, ~bankApi: Api.t, ~bankEnabled: bool, ~bankAccount) => {
     <Page.Title> {React.string(title ++ " (data synced once per day every morning)")} </Page.Title>
     <RequireFeature enabled=bankEnabled>
       <MissingDues.PaymentInfo bankAccount />
-      <YearMonthFilter basePath="/my-workplace-missing-dues" year month currentYear />
-      <Button.Panel>
-        <NeverPaidFilter checked=onlyNeverPaid onChange={() => setOnlyNeverPaid(v => !v)} />
-      </Button.Panel>
-      <MissingList
-        key={Int.toString(year) ++ "-" ++ month->Option.mapOr("all", x => Int.toString(x))}
-        bankApi
+      <YearMonthFilter year month currentYear />
+      <Tabbed.Tabs>
+        <Tabbed.Tab value=MissingTab handlers=tabHandlers color=Some("var(--color6)")>
+          <span> {React.string("Missing")} </span>
+        </Tabbed.Tab>
+        {duesNotesCount > 0
+          ? <Tabbed.Tab value=DuesNotesTab handlers=tabHandlers color=Some("var(--color5)")>
+              <span> {React.string("Dues Notes")} </span>
+            </Tabbed.Tab>
+          : React.null}
+      </Tabbed.Tabs>
+      {activeTab == MissingTab
+        ? <MissingList
+            key={Int.toString(year) ++ "-" ++ monthKey}
+            bankApi
+            api
+            year
+            month
+            onlyNeverPaid
+            toolbar={<>
+              <MemberFilter value=query onChange=MemberFilter.setQuery />
+              <NeverPaidFilter checked=onlyNeverPaid onChange={() => setOnlyNeverPaid(v => !v)} />
+            </>}
+          />
+        : React.null}
+      <DuesNotesList
+        key={"dues-notes-" ++ Int.toString(year) ++ "-" ++ monthKey}
         api
+        bankApi
         year
         month
-        onlyNeverPaid
+        active={activeTab == DuesNotesTab}
+        onCount={n => setDuesNotesCount(_ => n)}
       />
     </RequireFeature>
   </Page>

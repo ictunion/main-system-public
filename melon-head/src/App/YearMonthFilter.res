@@ -53,17 +53,17 @@ let fromSearch = (~search: string, ~currentYear: int): (int, option<int>) => {
 }
 
 @react.component
-let make = (~basePath: string, ~year: int, ~month: option<int>, ~currentYear: int) => {
+let make = (~year: int, ~month: option<int>, ~currentYear: int) => {
   let years = Array.fromInitializer(~length=currentYear - firstYear + 1, i => firstYear + i)
   let months = Array.fromInitializer(~length=12, i => i + 1)
 
+  // Keeps the other params (search, sort) of the page.
   let pushUrl = (~year: int, ~month: option<int>) =>
     RescriptReactRouter.push(
-      basePath ++
-      "?year=" ++
-      Int.toString(year) ++
-      "&month=" ++
-      month->Option.mapOr("all", x => Int.toString(x)),
+      UrlParams.withParams([
+        ("year", Some(Int.toString(year))),
+        ("month", Some(month->Option.mapOr("all", x => Int.toString(x)))),
+      ]),
     )
 
   let onYear = (e: JsxEvent.Form.t) => {

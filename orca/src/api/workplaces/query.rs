@@ -597,7 +597,7 @@ FROM members m
 JOIN members_workplaces mw ON mw.member_id = m.id
 WHERE mw.workplace_id = ANY($1)
   AND m.left_at IS NULL
-ORDER BY m.last_name NULLS LAST, m.first_name NULLS LAST
+ORDER BY m.member_number
 "#,
         workplace_ids
     )

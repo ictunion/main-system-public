@@ -20,8 +20,20 @@ let apiPrefix = scope =>
 let forScope = (columns: array<DataTable.column<'t>>, scope) =>
   switch scope {
   | Admin => columns
-  | Workplace => columns->Array.filter(c => c.name != "Note" && c.name != "City")
+  | Workplace => columns->Array.filter(c => c.id != "note" && c.id != "city")
   }
+
+/* Name search over a tab's rows; applications carry no member number. The
+ query lives in the URL (`?q=`) and a tab switch, which pushes a new hash URL, drops it. */
+let byQuery = (data, query, names: 't => (option<string>, option<string>)) => {
+  let matchesQuery = MemberFilter.matchesPerson(query)
+  data->RemoteData.map(rows =>
+    rows->Array.filter(r => {
+      let (firstName, lastName) = names(r)
+      matchesQuery(~memberNumber=None, ~firstName, ~lastName)
+    })
+  )
+}
 
 let viewLastName = (~lastName, ~approvedByRepsAt) =>
   <span className={styles["withApproval"]}>
@@ -51,23 +63,37 @@ module Processing = {
         NewNote.Application.modal(~api, ~modal, ~refresh=refreshApplications, uuid, note),
       )
 
+    let query = MemberFilter.useQuery()
+
     let columns: array<DataTable.column<ApplicationData.processingSummary>> = [
       {
+        id: "id",
+        compare: DataTable.byString((r: ApplicationData.processingSummary) => Some(
+          Uuid.toString(r.id),
+        )),
         name: "ID",
         minMax: ("100px", "1fr"),
         view: r => <Link.Uuid uuid={r.id} toPath={uuid => "/applications/" ++ uuid} />,
       },
       {
+        id: "firstName",
+        compare: DataTable.byString((r: ApplicationData.processingSummary) => r.firstName),
         name: "First Name",
         minMax: ("150px", "1fr"),
         view: r => r.firstName->View.option(React.string),
       },
       {
+        id: "lastName",
+        compare: DataTable.byString((r: ApplicationData.processingSummary) => r.lastName),
         name: "Last Name",
         minMax: ("150px", "2fr"),
         view: r => viewLastName(~lastName=r.lastName, ~approvedByRepsAt=r.approvedByRepsAt),
       },
       {
+        id: "note",
+        compare: DataTable.byString((r: ApplicationData.processingSummary) =>
+          r.note->Option.filter(n => n != "")
+        ),
         name: "Note",
         minMax: ("250px", "10fr"),
         view: r =>
@@ -84,29 +110,53 @@ module Processing = {
           </a>,
       },
       {
+        id: "city",
+        compare: DataTable.byString((r: ApplicationData.processingSummary) => r.city),
         name: "City",
         minMax: ("250px", "1fr"),
         view: r => r.city->View.option(React.string),
       },
       {
+        id: "companyName",
+        compare: DataTable.byString((r: ApplicationData.processingSummary) => r.companyName),
         name: "Company Name",
         minMax: ("250px", "1fr"),
         view: r => r.companyName->View.option(React.string),
       },
       {
+        id: "language",
+        compare: DataTable.byString((r: ApplicationData.processingSummary) => Some(
+          r.registrationLocal->Local.toString,
+        )),
         name: "Language",
         minMax: ("125px", "1fr"),
         view: r => React.string(r.registrationLocal->Local.toString),
       },
       {
+        id: "verifiedOn",
+        compare: DataTable.byDate((r: ApplicationData.processingSummary) => Some(r.verifiedAt)),
         name: "Verified on",
         minMax: ("220px", "2fr"),
         view: r => React.string(r.verifiedAt->Date.toLocaleDateString),
       },
     ]
 
-    <DataTable data=processing columns={columns->forScope(scope)}>
-      {React.string("There are no applications in processiong.")}
+    <DataTable
+      data={processing->byQuery(query, (r: ApplicationData.processingSummary) => (
+        r.firstName,
+        r.lastName,
+      ))}
+      columns={columns->forScope(scope)}
+      toolbar={<MemberFilter
+        value=query onChange=MemberFilter.setQuery placeholder="Name" ariaLabel="Filter by name"
+      />}
+      configurable=true
+      storageKey="applications"
+      sortParam="sort"
+    >
+      <MemberFilter.Empty query noMatch="No matching application found">
+        {React.string("There are no applications in processiong.")}
+      </MemberFilter.Empty>
     </DataTable>
   }
 }
@@ -126,23 +176,37 @@ module Unverified = {
         NewNote.Application.modal(~api, ~modal, ~refresh=refreshApplications, uuid, note),
       )
 
+    let query = MemberFilter.useQuery()
+
     let columns: array<DataTable.column<ApplicationData.unverifiedSummary>> = [
       {
+        id: "id",
+        compare: DataTable.byString((r: ApplicationData.unverifiedSummary) => Some(
+          Uuid.toString(r.id),
+        )),
         name: "ID",
         minMax: ("100px", "1fr"),
         view: r => <Link.Uuid uuid={r.id} toPath={uuid => "/applications/" ++ uuid} />,
       },
       {
+        id: "firstName",
+        compare: DataTable.byString((r: ApplicationData.unverifiedSummary) => r.firstName),
         name: "First Name",
         minMax: ("150px", "1fr"),
         view: r => r.firstName->View.option(React.string),
       },
       {
+        id: "lastName",
+        compare: DataTable.byString((r: ApplicationData.unverifiedSummary) => r.lastName),
         name: "Last Name",
         minMax: ("150px", "2fr"),
         view: r => viewLastName(~lastName=r.lastName, ~approvedByRepsAt=r.approvedByRepsAt),
       },
       {
+        id: "note",
+        compare: DataTable.byString((r: ApplicationData.unverifiedSummary) =>
+          r.note->Option.filter(n => n != "")
+        ),
         name: "Note",
         minMax: ("250px", "10fr"),
         view: r =>
@@ -159,21 +223,31 @@ module Unverified = {
           </a>,
       },
       {
+        id: "city",
+        compare: DataTable.byString((r: ApplicationData.unverifiedSummary) => r.city),
         name: "City",
         minMax: ("250px", "2fr"),
         view: r => r.city->View.option(React.string),
       },
       {
+        id: "companyName",
+        compare: DataTable.byString((r: ApplicationData.unverifiedSummary) => r.companyName),
         name: "Company Name",
         minMax: ("250px", "1fr"),
         view: r => r.companyName->View.option(React.string),
       },
       {
+        id: "language",
+        compare: DataTable.byString((r: ApplicationData.unverifiedSummary) => Some(
+          r.registrationLocal->Local.toString,
+        )),
         name: "Language",
         minMax: ("125px", "1fr"),
         view: r => React.string(r.registrationLocal->Local.toString),
       },
       {
+        id: "emailSentOn",
+        compare: DataTable.byDate((r: ApplicationData.unverifiedSummary) => r.verificationSentAt),
         name: "Email Sent On",
         minMax: ("220px", "2fr"),
         view: r =>
@@ -181,8 +255,22 @@ module Unverified = {
       },
     ]
 
-    <DataTable data=unverified columns={columns->forScope(scope)}>
-      {React.string("There are no applications with pending verification.")}
+    <DataTable
+      data={unverified->byQuery(query, (r: ApplicationData.unverifiedSummary) => (
+        r.firstName,
+        r.lastName,
+      ))}
+      columns={columns->forScope(scope)}
+      toolbar={<MemberFilter
+        value=query onChange=MemberFilter.setQuery placeholder="Name" ariaLabel="Filter by name"
+      />}
+      configurable=true
+      storageKey="applications"
+      sortParam="sort"
+    >
+      <MemberFilter.Empty query noMatch="No matching application found">
+        {React.string("There are no applications with pending verification.")}
+      </MemberFilter.Empty>
     </DataTable>
   }
 }
@@ -202,23 +290,37 @@ module Accepted = {
         NewNote.Application.modal(~api, ~modal, ~refresh=refreshApplications, uuid, note),
       )
 
+    let query = MemberFilter.useQuery()
+
     let columns: array<DataTable.column<ApplicationData.acceptedSummary>> = [
       {
+        id: "id",
+        compare: DataTable.byString((r: ApplicationData.acceptedSummary) => Some(
+          Uuid.toString(r.id),
+        )),
         name: "ID",
         minMax: ("100px", "1fr"),
         view: r => <Link.Uuid uuid={r.id} toPath={uuid => "/applications/" ++ uuid} />,
       },
       {
+        id: "firstName",
+        compare: DataTable.byString((r: ApplicationData.acceptedSummary) => r.firstName),
         name: "First Name",
         minMax: ("150px", "2fr"),
         view: r => r.firstName->View.option(React.string),
       },
       {
+        id: "lastName",
+        compare: DataTable.byString((r: ApplicationData.acceptedSummary) => r.lastName),
         name: "Last Name",
         minMax: ("150px", "2fr"),
         view: r => viewLastName(~lastName=r.lastName, ~approvedByRepsAt=r.approvedByRepsAt),
       },
       {
+        id: "note",
+        compare: DataTable.byString((r: ApplicationData.acceptedSummary) =>
+          r.note->Option.filter(n => n != "")
+        ),
         name: "Note",
         minMax: ("250px", "10fr"),
         view: r =>
@@ -235,29 +337,50 @@ module Accepted = {
           </a>,
       },
       {
+        id: "city",
+        compare: DataTable.byString((r: ApplicationData.acceptedSummary) => r.city),
         name: "City",
         minMax: ("250px", "2fr"),
         view: r => r.city->View.option(React.string),
       },
       {
+        id: "companyName",
+        compare: DataTable.byString((r: ApplicationData.acceptedSummary) => r.companyName),
         name: "Company Name",
         minMax: ("250px", "1fr"),
         view: r => r.companyName->View.option(React.string),
       },
       {
+        id: "language",
+        compare: DataTable.byString((r: ApplicationData.acceptedSummary) => Some(
+          r.registrationLocal->Local.toString,
+        )),
         name: "Language",
         minMax: ("125px", "1fr"),
         view: r => React.string(r.registrationLocal->Local.toString),
       },
       {
+        id: "acceptedOn",
+        compare: DataTable.byDate((r: ApplicationData.acceptedSummary) => Some(r.acceptedAt)),
         name: "Accepted On",
         minMax: ("150px", "1fr"),
         view: r => React.string(r.acceptedAt->Date.toLocaleDateString),
       },
     ]
 
-    <DataTable data=all columns={columns->forScope(scope)}>
-      {React.string("There are no accepted applications so far.")}
+    <DataTable
+      data={all->byQuery(query, (r: ApplicationData.acceptedSummary) => (r.firstName, r.lastName))}
+      columns={columns->forScope(scope)}
+      toolbar={<MemberFilter
+        value=query onChange=MemberFilter.setQuery placeholder="Name" ariaLabel="Filter by name"
+      />}
+      configurable=true
+      storageKey="applications"
+      sortParam="sort"
+    >
+      <MemberFilter.Empty query noMatch="No matching application found">
+        {React.string("There are no accepted applications so far.")}
+      </MemberFilter.Empty>
     </DataTable>
   }
 }
@@ -277,23 +400,37 @@ module Rejected = {
         NewNote.Application.modal(~api, ~modal, ~refresh=refreshApplications, uuid, note),
       )
 
+    let query = MemberFilter.useQuery()
+
     let columns: array<DataTable.column<ApplicationData.rejectedSummary>> = [
       {
+        id: "id",
+        compare: DataTable.byString((r: ApplicationData.rejectedSummary) => Some(
+          Uuid.toString(r.id),
+        )),
         name: "ID",
         minMax: ("100px", "1fr"),
         view: r => <Link.Uuid uuid={r.id} toPath={uuid => "/applications/" ++ uuid} />,
       },
       {
+        id: "firstName",
+        compare: DataTable.byString((r: ApplicationData.rejectedSummary) => r.firstName),
         name: "First Name",
         minMax: ("150px", "1fr"),
         view: r => r.firstName->View.option(React.string),
       },
       {
+        id: "lastName",
+        compare: DataTable.byString((r: ApplicationData.rejectedSummary) => r.lastName),
         name: "Last Name",
         minMax: ("150px", "2fr"),
         view: r => viewLastName(~lastName=r.lastName, ~approvedByRepsAt=r.approvedByRepsAt),
       },
       {
+        id: "note",
+        compare: DataTable.byString((r: ApplicationData.rejectedSummary) =>
+          r.note->Option.filter(n => n != "")
+        ),
         name: "Note",
         minMax: ("250px", "10fr"),
         view: r =>
@@ -310,29 +447,50 @@ module Rejected = {
           </a>,
       },
       {
+        id: "city",
+        compare: DataTable.byString((r: ApplicationData.rejectedSummary) => r.city),
         name: "City",
         minMax: ("250px", "2fr"),
         view: r => r.city->View.option(React.string),
       },
       {
+        id: "companyName",
+        compare: DataTable.byString((r: ApplicationData.rejectedSummary) => r.companyName),
         name: "Company Name",
         minMax: ("250px", "1fr"),
         view: r => r.companyName->View.option(React.string),
       },
       {
+        id: "language",
+        compare: DataTable.byString((r: ApplicationData.rejectedSummary) => Some(
+          r.registrationLocal->Local.toString,
+        )),
         name: "Language",
         minMax: ("125px", "1fr"),
         view: r => React.string(r.registrationLocal->Local.toString),
       },
       {
+        id: "rejectedOn",
+        compare: DataTable.byDate((r: ApplicationData.rejectedSummary) => Some(r.rejectedAt)),
         name: "Rejected On",
         minMax: ("150px", "1fr"),
         view: r => React.string(r.rejectedAt->Date.toLocaleDateString),
       },
     ]
 
-    <DataTable data=all columns={columns->forScope(scope)}>
-      {React.string("There are no rejected applications so far.")}
+    <DataTable
+      data={all->byQuery(query, (r: ApplicationData.rejectedSummary) => (r.firstName, r.lastName))}
+      columns={columns->forScope(scope)}
+      toolbar={<MemberFilter
+        value=query onChange=MemberFilter.setQuery placeholder="Name" ariaLabel="Filter by name"
+      />}
+      configurable=true
+      storageKey="applications"
+      sortParam="sort"
+    >
+      <MemberFilter.Empty query noMatch="No matching application found">
+        {React.string("There are no rejected applications so far.")}
+      </MemberFilter.Empty>
     </DataTable>
   }
 }
@@ -352,23 +510,37 @@ module Invalid = {
         NewNote.Application.modal(~api, ~modal, ~refresh=refreshApplications, uuid, note),
       )
 
+    let query = MemberFilter.useQuery()
+
     let columns: array<DataTable.column<ApplicationData.invalidSummary>> = [
       {
+        id: "id",
+        compare: DataTable.byString((r: ApplicationData.invalidSummary) => Some(
+          Uuid.toString(r.id),
+        )),
         name: "ID",
         minMax: ("100px", "1fr"),
         view: r => <Link.Uuid uuid={r.id} toPath={uuid => "/applications/" ++ uuid} />,
       },
       {
+        id: "firstName",
+        compare: DataTable.byString((r: ApplicationData.invalidSummary) => r.firstName),
         name: "First Name",
         minMax: ("150px", "1fr"),
         view: r => r.firstName->View.option(React.string),
       },
       {
+        id: "lastName",
+        compare: DataTable.byString((r: ApplicationData.invalidSummary) => r.lastName),
         name: "Last Name",
         minMax: ("150px", "2fr"),
         view: r => viewLastName(~lastName=r.lastName, ~approvedByRepsAt=r.approvedByRepsAt),
       },
       {
+        id: "note",
+        compare: DataTable.byString((r: ApplicationData.invalidSummary) =>
+          r.note->Option.filter(n => n != "")
+        ),
         name: "Note",
         minMax: ("250px", "10fr"),
         view: r =>
@@ -385,29 +557,50 @@ module Invalid = {
           </a>,
       },
       {
+        id: "city",
+        compare: DataTable.byString((r: ApplicationData.invalidSummary) => r.city),
         name: "City",
         minMax: ("250px", "2fr"),
         view: r => r.city->View.option(React.string),
       },
       {
+        id: "companyName",
+        compare: DataTable.byString((r: ApplicationData.invalidSummary) => r.companyName),
         name: "Company Name",
         minMax: ("250px", "1fr"),
         view: r => r.companyName->View.option(React.string),
       },
       {
+        id: "language",
+        compare: DataTable.byString((r: ApplicationData.invalidSummary) => Some(
+          r.registrationLocal->Local.toString,
+        )),
         name: "Language",
         minMax: ("125px", "1fr"),
         view: r => React.string(r.registrationLocal->Local.toString),
       },
       {
+        id: "invalidatedOn",
+        compare: DataTable.byDate((r: ApplicationData.invalidSummary) => Some(r.invalidatedAt)),
         name: "Invalidated On",
         minMax: ("170px", "1fr"),
         view: r => React.string(r.invalidatedAt->Date.toLocaleDateString),
       },
     ]
 
-    <DataTable data=all columns={columns->forScope(scope)}>
-      {React.string("There are no invalidated applications so far.")}
+    <DataTable
+      data={all->byQuery(query, (r: ApplicationData.invalidSummary) => (r.firstName, r.lastName))}
+      columns={columns->forScope(scope)}
+      toolbar={<MemberFilter
+        value=query onChange=MemberFilter.setQuery placeholder="Name" ariaLabel="Filter by name"
+      />}
+      configurable=true
+      storageKey="applications"
+      sortParam="sort"
+    >
+      <MemberFilter.Empty query noMatch="No matching application found">
+        {React.string("There are no invalidated applications so far.")}
+      </MemberFilter.Empty>
     </DataTable>
   }
 }
@@ -427,23 +620,35 @@ module All = {
         NewNote.Application.modal(~api, ~modal, ~refresh=refreshApplications, uuid, note),
       )
 
+    let query = MemberFilter.useQuery()
+
     let columns: array<DataTable.column<ApplicationData.summary>> = [
       {
+        id: "id",
+        compare: DataTable.byString((r: ApplicationData.summary) => Some(Uuid.toString(r.id))),
         name: "ID",
         minMax: ("100px", "1fr"),
         view: r => <Link.Uuid uuid={r.id} toPath={uuid => "/applications/" ++ uuid} />,
       },
       {
+        id: "firstName",
+        compare: DataTable.byString((r: ApplicationData.summary) => r.firstName),
         name: "First Name",
         minMax: ("150px", "1fr"),
         view: r => r.firstName->View.option(React.string),
       },
       {
+        id: "lastName",
+        compare: DataTable.byString((r: ApplicationData.summary) => r.lastName),
         name: "Last Name",
         minMax: ("150px", "2fr"),
         view: r => viewLastName(~lastName=r.lastName, ~approvedByRepsAt=r.approvedByRepsAt),
       },
       {
+        id: "note",
+        compare: DataTable.byString((r: ApplicationData.summary) =>
+          r.note->Option.filter(n => n != "")
+        ),
         name: "Note",
         minMax: ("250px", "10fr"),
         view: r =>
@@ -460,24 +665,43 @@ module All = {
           </a>,
       },
       {
+        id: "city",
+        compare: DataTable.byString((r: ApplicationData.summary) => r.city),
         name: "City",
         minMax: ("250px", "2fr"),
         view: r => r.city->View.option(React.string),
       },
       {
+        id: "companyName",
+        compare: DataTable.byString((r: ApplicationData.summary) => r.companyName),
         name: "Company Name",
         minMax: ("250px", "1fr"),
         view: r => r.companyName->View.option(React.string),
       },
       {
+        id: "language",
+        compare: DataTable.byString((r: ApplicationData.summary) => Some(
+          r.registrationLocal->Local.toString,
+        )),
         name: "Language",
         minMax: ("125px", "1fr"),
         view: r => React.string(r.registrationLocal->Local.toString),
       },
     ]
 
-    <DataTable data=all columns={columns->forScope(scope)}>
-      {React.string("There are no applications so far.")}
+    <DataTable
+      data={all->byQuery(query, (r: ApplicationData.summary) => (r.firstName, r.lastName))}
+      columns={columns->forScope(scope)}
+      toolbar={<MemberFilter
+        value=query onChange=MemberFilter.setQuery placeholder="Name" ariaLabel="Filter by name"
+      />}
+      configurable=true
+      storageKey="applications"
+      sortParam="sort"
+    >
+      <MemberFilter.Empty query noMatch="No matching application found">
+        {React.string("There are no applications so far.")}
+      </MemberFilter.Empty>
     </DataTable>
   }
 }

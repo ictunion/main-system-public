@@ -34,7 +34,7 @@ test("adding a note to a member sends it to Orca", async ({ page }) => {
 
   await page.goto("/members");
   await page.getByText("Add note").click();
-  await page.getByLabel("Note").fill("Prefers email");
+  await page.getByRole("textbox", { name: "Note" }).fill("Prefers email");
   await page.getByRole("button", { name: "Update note" }).click();
 
   await expect(page.getByRole("button", { name: "Update note" })).toBeHidden();

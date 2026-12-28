@@ -68,13 +68,10 @@ module Checkbox = {
 
 module CheckboxButton = {
   @react.component
-  let make = (~checked, ~onChange, ~disabled=false, ~children): React.element => {
+  let make = (~checked, ~onChange, ~disabled=false, ~small=false, ~children): React.element => {
     let className =
-      styles["checkboxButton"] ++ if checked {
-        " " ++ styles["checked"]
-      } else {
-        ""
-      }
+      styles["checkboxButton"] ++
+      (checked ? " " ++ styles["checked"] : "") ++ (small ? " " ++ styles["small"] : "")
     <label className>
       <input type_="checkbox" checked onChange disabled />
       children

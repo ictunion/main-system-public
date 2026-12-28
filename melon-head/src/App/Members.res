@@ -160,10 +160,18 @@ let tabToUrl = (tab: option<MemberData.status>): string => {
 module SectoralFilter = {
   @react.component
   let make = (~checked, ~onChange: unit => unit) =>
-    <Form.CheckboxButton checked onChange={_ => onChange()}>
-      {React.string("Sectoral Members only")}
+    <Form.CheckboxButton checked onChange={_ => onChange()} small=true>
+      {React.string("Sectoral only")}
     </Form.CheckboxButton>
 }
+
+/* Filters live in the URL (`?q=&sectoral=1`) so a filtered view can be shared
+ by link. Switching tabs pushes a URL without them, which clears them. */
+let useFilters = () => (
+  MemberFilter.useQuery(),
+  UrlParams.get(RescriptReactRouter.useUrl().search, "sectoral") == Some("1"),
+)
+let setSectoral = on => UrlParams.replace("sectoral", on ? Some("1") : None)
 
 let applyFilters = (arr: array<MemberData.summary>, ~sectoral, ~query) => {
   let matchesQuery = MemberFilter.matches(query)
@@ -178,9 +186,7 @@ module All = {
     let (members, _, refreshMembers) =
       api->Hook.getData(~path="/members", ~decoder=Json.Decode.array(MemberData.Decode.summary))
 
-    let (filterSectoral, setFilterSectoral) = React.useState(_ => false)
-
-    let (query, setQuery) = React.useState(_ => "")
+    let (query, filterSectoral) = useFilters()
 
     let displayedMembers =
       members->RemoteData.map(applyFilters(_, ~sectoral=filterSectoral, ~query))
@@ -196,13 +202,14 @@ module All = {
       )
 
     <div className={styles["membersTab"]}>
-      <Button.Panel>
-        <SectoralFilter checked=filterSectoral onChange={() => setFilterSectoral(v => !v)} />
-        <MemberFilter value=query onChange={q => setQuery(_ => q)} />
-      </Button.Panel>
       <MemberSummaryTable
         data=displayedMembers
         onNoteClick={(id, note) => openNewNoteModal(id, note)}
+        toolbar={<>
+          <MemberFilter value=query onChange=MemberFilter.setQuery />
+          <SectoralFilter checked=filterSectoral onChange={() => setSectoral(!filterSectoral)} />
+        </>}
+        sortParam="sort"
         columns={Array.concat(MemberSummaryTable.defaultColumns, [MemberSummaryTable.LeftOn])}
       >
         <MemberFilter.Empty query>
@@ -228,9 +235,7 @@ module New = {
     let (members, _, refreshMembers) =
       api->Hook.getData(~path="/members/new", ~decoder=Json.Decode.array(MemberData.Decode.summary))
 
-    let (filterSectoral, setFilterSectoral) = React.useState(_ => false)
-
-    let (query, setQuery) = React.useState(_ => "")
+    let (query, filterSectoral) = useFilters()
 
     let displayedMembers =
       members->RemoteData.map(applyFilters(_, ~sectoral=filterSectoral, ~query))
@@ -249,12 +254,15 @@ module New = {
         <SessionContext.RequireRole anyOf=[Session.SuperPowers]>
           <Button onClick=openNewMemberModal> {React.string("Add New Member")} </Button>
         </SessionContext.RequireRole>
-        <SectoralFilter checked=filterSectoral onChange={() => setFilterSectoral(v => !v)} />
-        <MemberFilter value=query onChange={q => setQuery(_ => q)} />
       </Button.Panel>
       <MemberSummaryTable
         data=displayedMembers
         onNoteClick={(id, note) => openNewNoteModal(id, note)}
+        toolbar={<>
+          <MemberFilter value=query onChange=MemberFilter.setQuery />
+          <SectoralFilter checked=filterSectoral onChange={() => setSectoral(!filterSectoral)} />
+        </>}
+        sortParam="sort"
         columns=MemberSummaryTable.defaultColumns
       >
         <MemberFilter.Empty query>
@@ -283,9 +291,7 @@ module Current = {
         ~decoder=Json.Decode.array(MemberData.Decode.summary),
       )
 
-    let (filterSectoral, setFilterSectoral) = React.useState(_ => false)
-
-    let (query, setQuery) = React.useState(_ => "")
+    let (query, filterSectoral) = useFilters()
 
     let displayedMembers =
       members->RemoteData.map(applyFilters(_, ~sectoral=filterSectoral, ~query))
@@ -301,13 +307,14 @@ module Current = {
       )
 
     <div className={styles["membersTab"]}>
-      <Button.Panel>
-        <SectoralFilter checked=filterSectoral onChange={() => setFilterSectoral(v => !v)} />
-        <MemberFilter value=query onChange={q => setQuery(_ => q)} />
-      </Button.Panel>
       <MemberSummaryTable
         data=displayedMembers
         onNoteClick={(id, note) => openNewNoteModal(id, note)}
+        toolbar={<>
+          <MemberFilter value=query onChange=MemberFilter.setQuery />
+          <SectoralFilter checked=filterSectoral onChange={() => setSectoral(!filterSectoral)} />
+        </>}
+        sortParam="sort"
         columns=MemberSummaryTable.defaultColumns
       >
         <MemberFilter.Empty query>
@@ -336,7 +343,7 @@ module Past = {
         ~decoder=Json.Decode.array(MemberData.Decode.summary),
       )
 
-    let (filterSectoral, setFilterSectoral) = React.useState(_ => false)
+    let (query, filterSectoral) = useFilters()
 
     let sortByLeftAt = (arr: array<MemberData.summary>) =>
       arr->Array.toSorted((a, b) =>
@@ -347,8 +354,6 @@ module Past = {
         | (None, None) => 0.0
         }
       )
-
-    let (query, setQuery) = React.useState(_ => "")
 
     let displayedMembers =
       members->RemoteData.map(arr =>
@@ -362,13 +367,14 @@ module Past = {
       )
 
     <div className={styles["membersTab"]}>
-      <Button.Panel>
-        <SectoralFilter checked=filterSectoral onChange={() => setFilterSectoral(v => !v)} />
-        <MemberFilter value=query onChange={q => setQuery(_ => q)} />
-      </Button.Panel>
       <MemberSummaryTable
         data=displayedMembers
         onNoteClick={(id, note) => openNewNoteModal(id, note)}
+        toolbar={<>
+          <MemberFilter value=query onChange=MemberFilter.setQuery />
+          <SectoralFilter checked=filterSectoral onChange={() => setSectoral(!filterSectoral)} />
+        </>}
+        sortParam="sort"
         columns={Array.concat(MemberSummaryTable.defaultColumns, [MemberSummaryTable.LeftOn])}
       >
         <MemberFilter.Empty query>

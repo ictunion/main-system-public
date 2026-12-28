@@ -74,6 +74,13 @@
         background: var(--color4);
         color: var(--color2);
     }
+
+    // Toggle next to a text input, kept visibly smaller so it doesn't read as one.
+    &.small {
+        font-size: 13px;
+        letter-spacing: 0.4px;
+        padding: 3px 8px;
+    }
 }
 
 .custom-member-number {

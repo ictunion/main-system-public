@@ -335,6 +335,12 @@ module EndOffice = {
   }
 }
 
+// Position of the office's title in `OfficeData.allTitles`; -1 for a free-text title.
+let titleRank = (o: OfficeData.office) =>
+  o.title
+  ->OfficeData.titleFromString
+  ->Option.mapOr(-1, t => OfficeData.allTitles->Array.indexOf(t))
+
 let columns = (
   ~api: Api.t,
   ~modal: Modal.Interface.t,
@@ -401,36 +407,66 @@ let columns = (
 
   let base: array<DataTable.column<OfficeData.office>> = [
     {
+      id: "id",
       name: "ID",
       minMax: ("100px", "1fr"),
       view: o => <Link.Uuid uuid={o.memberId} toPath={uuid => "/members/" ++ uuid} />,
+      compare: DataTable.byString((o: OfficeData.office) => Some(Uuid.toString(o.memberId))),
     },
     {
+      id: "memberNumber",
       name: "Member Number",
       minMax: ("200px", "1fr"),
       view: o => MemberSummaryTable.viewPaddedNumber(o.memberNumber, ()),
+      compare: DataTable.byInt((o: OfficeData.office) => o.memberNumber),
     },
     {
+      id: "firstName",
       name: "First Name",
       minMax: ("140px", "1fr"),
       view: o => o.firstName->View.option(React.string),
+      compare: DataTable.byString((o: OfficeData.office) => o.firstName),
     },
     {
+      id: "lastName",
       name: "Last Name",
       minMax: ("140px", "1fr"),
       view: o => o.lastName->View.option(React.string),
+      compare: DataTable.byString((o: OfficeData.office) => o.lastName),
     },
-    {name: "Office", minMax: ("150px", "1fr"), view: o => React.string(o.title)},
-    {name: "Elected by", minMax: ("150px", "2fr"), view: o => React.string(o.electedBy)},
-    {name: "Elected on", minMax: ("150px", "1fr"), view: o => viewDay(o.electedOn)},
     {
+      id: "office",
+      name: "Office",
+      minMax: ("150px", "1fr"),
+      view: o => React.string(o.title),
+      // In `OfficeData.allTitles` order, the order the tables list them in by default.
+      compare: DataTable.byInt(titleRank),
+    },
+    {
+      id: "electedBy",
+      name: "Elected by",
+      minMax: ("150px", "2fr"),
+      view: o => React.string(o.electedBy),
+      compare: DataTable.byString((o: OfficeData.office) => Some(o.electedBy)),
+    },
+    {
+      id: "electedOn",
+      name: "Elected on",
+      minMax: ("150px", "1fr"),
+      view: o => viewDay(o.electedOn),
+      compare: DataTable.byDate((o: OfficeData.office) => Some(o.electedOn)),
+    },
+    {
+      id: "termEnds",
       name: "Term ends",
       minMax: ("150px", "1fr"),
       view: o => o.termEndsOn->View.option(viewDay),
+      compare: DataTable.byDate((o: OfficeData.office) => o.termEndsOn),
     },
   ]
 
   let actionsColumn: DataTable.column<OfficeData.office> = {
+    id: "actions",
     name: "",
     minMax: ("260px", "260px"),
     view: actions,
@@ -441,18 +477,12 @@ let columns = (
 
 /* Offices whose title is in `group`, in `OfficeData.allTitles` order.
  Offices sharing a title keep the API's order (the sort is stable). */
-let inGroup = (offices: array<OfficeData.office>, group: OfficeData.group) => {
-  let rank = (o: OfficeData.office) =>
-    o.title
-    ->OfficeData.titleFromString
-    ->Option.mapOr(-1, t => OfficeData.allTitles->Array.indexOf(t))
-
+let inGroup = (offices: array<OfficeData.office>, group: OfficeData.group) =>
   offices
   ->Array.filter(o =>
     o.title->OfficeData.titleFromString->Option.map(OfficeData.groupOf) == Some(group)
   )
-  ->Array.toSorted((a, b) => Int.toFloat(rank(a) - rank(b)))
-}
+  ->Array.toSorted(DataTable.byInt(titleRank))
 
 /* One tab's offices split into the Board and the Treasurer and Audit
    Committee tables. The API takes free text, so an office with a title not
@@ -463,6 +493,7 @@ module OfficeTables = {
     ~data: Api.webData<array<OfficeData.office>>,
     ~columns: array<DataTable.column<OfficeData.office>>,
     ~emptyText: string,
+    ~query: string,
   ) => {
     let others =
       data->RemoteData.map(offices =>
@@ -473,8 +504,11 @@ module OfficeTables = {
       <section className={styles["group"]}>
         <h2> {React.string(title)} </h2>
         <div className={styles["groupTable"]}>
-          <DataTable data columns>
-            <p> {React.string(emptyText)} </p>
+          // The page's toolbar drives all groups: same stored columns, same URL sort.
+          <DataTable data columns storageKey="offices" sortParam="sort">
+            <MemberFilter.Empty query>
+              <p> {React.string(emptyText)} </p>
+            </MemberFilter.Empty>
           </DataTable>
         </div>
       </section>
@@ -520,6 +554,30 @@ let make = (~api: Api.t, ~modal: Modal.Interface.t) => {
     })
 
   let columns = columns(~api, ~modal, ~activeOffices, ~refresh, ~tab=activeTab)
+  let (isShown, toggleShown) = DataTable.useShownColumns(Some("offices"))
+
+  // Search and sort live in the URL; switching tabs drops them, as on the Members page.
+  let query = MemberFilter.useQuery()
+  let matchesQuery = MemberFilter.matchesPerson(query)
+  let filtered = data =>
+    data->RemoteData.map(offices =>
+      offices->Array.filter((o: OfficeData.office) =>
+        matchesQuery(
+          ~memberNumber=Some(o.memberNumber),
+          ~firstName=o.firstName,
+          ~lastName=o.lastName,
+        )
+      )
+    )
+  let (_, setActiveTab) = tabHandlers
+  let tabHandlers = (
+    activeTab,
+    f => {
+      UrlParams.replace("q", None)
+      UrlParams.replace("sort", None)
+      setActiveTab(f)
+    },
+  )
 
   <Page requireAnyRole=[ListMembers]>
     <Page.Title> {React.string("Elected Offices")} </Page.Title>
@@ -533,11 +591,19 @@ let make = (~api: Api.t, ~modal: Modal.Interface.t) => {
         <Tabbed.Tab value=Current handlers=tabHandlers> {React.string("Current")} </Tabbed.Tab>
         <Tabbed.Tab value=Past handlers=tabHandlers> {React.string("Past")} </Tabbed.Tab>
       </Tabbed.Tabs>
+      <DataTable.Toolbar
+        filters={<MemberFilter value=query onChange=MemberFilter.setQuery />}
+        picker={<DataTable.ColumnPicker columns isShown onToggle=toggleShown />}
+      />
       <Tabbed.Content tab=Current handlers=tabHandlers>
-        <OfficeTables data=current columns emptyText="Nobody holds these offices." />
+        <OfficeTables
+          data={filtered(current)} columns query emptyText="Nobody holds these offices."
+        />
       </Tabbed.Content>
       <Tabbed.Content tab=Past handlers=tabHandlers>
-        <OfficeTables data=past columns emptyText="There are no past offices here." />
+        <OfficeTables
+          data={filtered(past)} columns query emptyText="There are no past offices here."
+        />
       </Tabbed.Content>
     </div>
   </Page>

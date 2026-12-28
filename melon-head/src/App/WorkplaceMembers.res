@@ -16,7 +16,7 @@ let make = (~api: Api.t, ~id, ~modal) => {
       ~decoder=Json.Decode.array(MemberData.Decode.summary),
     )
 
-  let (query, setQuery) = React.useState(_ => "")
+  let query = MemberFilter.useQuery()
 
   let displayedMembers =
     workplaceMembers->RemoteData.map(Array.filter(_, MemberFilter.matches(query)))
@@ -37,12 +37,11 @@ let make = (~api: Api.t, ~id, ~modal) => {
     <SessionContext.RequireRole anyOf=[Session.ListWorkplaces]>
       <Page.BackButton name="workplaces" path="/workplaces" />
     </SessionContext.RequireRole>
-    <Button.Panel>
-      <MemberFilter value=query onChange={q => setQuery(_ => q)} />
-    </Button.Panel>
     <MemberSummaryTable
       data=displayedMembers
       onNoteClick={(id, note) => openNewNoteModal(id, note)}
+      toolbar={<MemberFilter value=query onChange=MemberFilter.setQuery />}
+      sortParam="sort"
       columns=MemberSummaryTable.defaultColumns
     >
       <MemberFilter.Empty query>

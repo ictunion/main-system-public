@@ -610,11 +610,13 @@ module Representatives = {
 
     let columns: array<DataTable.column<WorkplaceData.mineMember>> = [
       {
+        id: "id",
         name: "ID",
         minMax: ("100px", "1fr"),
         view: r => <Link.Uuid uuid={r.id} toPath={uuid => "/members/" ++ uuid} />,
       },
       {
+        id: "memberNumber",
         name: "Member Number",
         minMax: ("200px", "1fr"),
         view: r =>
@@ -625,11 +627,13 @@ module Representatives = {
           ),
       },
       {
+        id: "firstName",
         name: "First Name",
         minMax: ("150px", "1fr"),
         view: r => r.firstName->View.option(React.string),
       },
       {
+        id: "lastName",
         name: "Last Name",
         minMax: ("150px", "1fr"),
         view: r => r.lastName->View.option(React.string),
